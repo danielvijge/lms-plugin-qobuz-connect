@@ -1,0 +1,41 @@
+name: Publish
+
+# Bump the version in install.xml, then run this: it zips the plugin,
+# publishes the zip as a release and points repo/repo.xml at it.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Read the version
+        id: version
+        run: echo "version=$(grep -oP '(?<=<version>)[^<]+' install.xml)" >> "$GITHUB_OUTPUT"
+
+      - name: Zip the plugin
+        run: zip -r QobuzConnect.zip *.pm HTML install.xml strings.txt README.md
+
+      - name: Point repo.xml at the release
+        run: |
+          perl repo/release.pl repo/repo.xml "${{ steps.version.outputs.version }}" QobuzConnect.zip \
+            "https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.version }}"
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add repo/repo.xml
+          git commit -m "Release ${{ steps.version.outputs.version }}"
+          git push origin HEAD:${{ github.ref_name }}
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.version }}
+          name: Version ${{ steps.version.outputs.version }}
+          files: QobuzConnect.zip
