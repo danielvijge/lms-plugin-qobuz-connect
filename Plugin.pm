@@ -1,8 +1,8 @@
 package Plugins::QobuzConnect::Plugin;
 
 # Makes LMS players Qobuz Connect devices: the Qobuz apps on phones and
-# desktops can pick them and play on them. Each player uses the Qobuz account
-# the Qobuz plugin assigns to it, and the Qobuz plugin does the streaming.
+# desktops can pick them and play on them. Every player shows up for every
+# account signed in to the Qobuz plugin, which does the streaming.
 
 use strict;
 use base qw(Slim::Plugin::Base);
@@ -22,7 +22,7 @@ my $log = Slim::Utils::Log->addLogCategory({
 
 my $prefs = preferences('plugin.qobuzconnect');
 
-# client id => Plugins::QobuzConnect::Renderer
+# client id => Qobuz user id => Plugins::QobuzConnect::Renderer
 my %renderers;
 
 my $version;
@@ -51,15 +51,15 @@ sub postinitPlugin {
 
 	$prefs->setChange(sub { sync($_[2]) }, 'enabled');
 
-	# a player switched to another account
-	my $qobuzPrefs = preferences('plugin.qobuz');
-	$qobuzPrefs->setChange(sub { restart($_[2]) }, 'userId');
-
-	# Accounts change when someone signs in again: players that had no
-	# working account get another try. The others keep their connection.
-	$qobuzPrefs->setChange(sub {
+	# Accounts come and go, or sign in again: connect the new ones, drop the
+	# removed ones, and give those Qobuz refused another try. The others
+	# keep their connection.
+	preferences('plugin.qobuz')->setChange(sub {
 		for my $client (Slim::Player::Client::clients()) {
-			restart($client) if status($client) =~ /^(?:rejected|noaccount)$/;
+			for my $renderer (values %{ $renderers{ $client->id } || {} }) {
+				_stop($client, $renderer->userId) if $renderer->status eq 'rejected';
+			}
+			sync($client);
 		}
 	}, 'accounts');
 
@@ -67,68 +67,88 @@ sub postinitPlugin {
 }
 
 sub shutdownPlugin {
-	$_->stop for values %renderers;
+	for my $byAccount (values %renderers) {
+		$_->stop for values %$byAccount;
+	}
 	%renderers = ();
 }
 
-# Starts or stops the player's Qobuz Connect device to match its setting.
+# Every enabled player shows up in the apps of every Qobuz account, so
+# everyone picks speakers for themselves. Players are on unless switched off.
+sub isEnabled {
+	my ($client) = @_;
+	return $prefs->client($client)->get('enabled') // 1;
+}
+
+# Starts or stops the player's Qobuz Connect devices, one per account, to
+# match its setting and the Qobuz plugin's accounts.
 sub sync {
 	my ($client) = @_;
 
 	return unless blessed $client && $client->can('id');
 
 	my $id = $client->id;
-	my $wanted = $prefs->client($client)->get('enabled') && $client->connected && qobuzIsUsable();
-
-	if ($wanted && !$renderers{$id}) {
-		main::INFOLOG && $log->is_info && $log->info($client->name . ': joining Qobuz Connect');
-		$renderers{$id} = Plugins::QobuzConnect::Renderer->new($client, $version);
+	my %wanted;
+	if (isEnabled($client) && $client->connected && qobuzIsUsable()) {
+		%wanted = map { $_->[1] => 1 } @{ Plugins::Qobuz::API::Common::getAccountList() };
 	}
-	elsif (!$wanted && $renderers{$id}) {
-		main::INFOLOG && $log->is_info && $log->info($client->name . ': leaving Qobuz Connect');
-		delete($renderers{$id})->stop;
+
+	my $byAccount = $renderers{$id} ||= {};
+
+	for my $userId (grep { !$byAccount->{$_} } keys %wanted) {
+		main::INFOLOG && $log->is_info && $log->info($client->name . ": joining Qobuz Connect for account $userId");
+		$byAccount->{$userId} = Plugins::QobuzConnect::Renderer->new($client, $userId, $version);
+	}
+
+	_stop($client, $_) for grep { !$wanted{$_} } keys %$byAccount;
+
+	delete $renderers{$id} unless %$byAccount;
+}
+
+sub _stop {
+	my ($client, $userId) = @_;
+
+	my $byAccount = $renderers{ $client->id } or return;
+	my $renderer = delete $byAccount->{$userId} or return;
+
+	main::INFOLOG && $log->is_info && $log->info($client->name . ": leaving Qobuz Connect for account $userId");
+	$renderer->stop;
+}
+
+# An app picked the player: its account now plays on it, so the Qobuz
+# plugin streams with that account, and Qobuz files the plays under it.
+# Another account that played on the player stops.
+sub activated {
+	my ($client, $active) = @_;
+
+	my $qobuzPrefs = preferences('plugin.qobuz')->client($client);
+	$qobuzPrefs->set('userId', $active->userId) if ($qobuzPrefs->get('userId') || '') ne $active->userId;
+
+	for my $renderer (values %{ $renderers{ $client->id } || {} }) {
+		$renderer->yield unless $renderer == $active;
 	}
 }
 
-sub restart {
-	my ($client) = @_;
-
-	return unless blessed $client && $client->can('id');
-
-	if (my $renderer = delete $renderers{ $client->id }) {
-		$renderer->stop;
-	}
-	sync($client);
-}
-
-# off, connecting, ready, active, rejected or noaccount
+# [account name, status] per account: connecting, ready, active or rejected
 sub status {
 	my ($client) = @_;
-	my $renderer = $renderers{ $client->id };
-	return $renderer ? $renderer->status : 'off';
+
+	my $byAccount = $renderers{ $client->id } || {};
+	return [ map { [ accountName($_), $byAccount->{$_}->status ] } sort keys %$byAccount ];
 }
 
-# The Qobuz plugin's app id, and the token of the account it assigns to the
-# player; with no account assigned, the plugin would use its first one.
+# The Qobuz plugin's app id and the account's token.
 sub credentials {
-	my ($client) = @_;
-
-	my $userId = preferences('plugin.qobuz')->client($client)->get('userId')
-		|| Plugins::Qobuz::API::Common->getSomeUserId();
-
-	return (Plugins::Qobuz::API->aid, $userId && Plugins::Qobuz::API::Common->getToken($userId));
+	my ($userId) = @_;
+	return (Plugins::Qobuz::API->aid, Plugins::Qobuz::API::Common->getToken($userId));
 }
 
 sub accountName {
-	my ($client) = @_;
-
-	my $userId = preferences('plugin.qobuz')->client($client)->get('userId')
-		|| Plugins::Qobuz::API::Common->getSomeUserId()
-		|| return '';
+	my ($userId) = @_;
 
 	my $account = Plugins::Qobuz::API::Common->getAccountData($userId) || {};
 	my $user = $account->{userdata} || {};
-	return $user->{display_name} || $user->{login} || '';
+	return $user->{display_name} || $user->{login} || $userId;
 }
 
 # The Qobuz plugin's internals this relies on.
@@ -136,7 +156,7 @@ sub qobuzIsUsable {
 	return Slim::Utils::PluginManager->isEnabled('Plugins::Qobuz::Plugin')
 		&& Plugins::Qobuz::API->can('aid')
 		&& Plugins::Qobuz::API::Common->can('getToken')
-		&& Plugins::Qobuz::API::Common->can('getSomeUserId')
+		&& Plugins::Qobuz::API::Common->can('getAccountList')
 		&& Plugins::Qobuz::API::Common->can('getAccountData')
 		&& Plugins::Qobuz::API::Common->can('getUrl')
 		&& Plugins::Qobuz::API::Common->can('_precacheTracks') ? 1 : 0;
@@ -148,9 +168,8 @@ sub _clientEvent {
 	my $client = $request->client or return;
 
 	if ($request->isCommand([['client'], ['disconnect', 'forget']])) {
-		if (my $renderer = delete $renderers{ $client->id }) {
-			$renderer->stop;
-		}
+		_stop($client, $_) for keys %{ $renderers{ $client->id } || {} };
+		delete $renderers{ $client->id };
 		return;
 	}
 

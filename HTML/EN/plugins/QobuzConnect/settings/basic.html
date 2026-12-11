@@ -15,8 +15,12 @@
 					<input type="checkbox" name="enabled_[% player.id | html %]" id="enabled_[% loop.index %]" value="1" [% IF player.enabled %]checked[% END %] [% IF !qobuzUsable %]disabled[% END %] />
 					<label for="enabled_[% loop.index %]">[% player.name | html %]</label>
 				</td>
-				<td>&nbsp;&nbsp;[% player.statusKey | string %]</td>
-				<td>&nbsp;&nbsp;[% IF player.account %][% "PLUGIN_QOBUZ_CONNECT_ACCOUNT" | string %] [% player.account | html %][% END %]</td>
+				<td>&nbsp;&nbsp;
+				[% FOREACH account = player.accounts %]
+					[% account.name | html %]: [% account.statusKey | string %][% IF !loop.last %]<br />[% END %]
+				[% END %]
+				[% IF !player.accounts.size %][% "PLUGIN_QOBUZ_CONNECT_STATUS_OFF" | string %][% END %]
+				</td>
 			</tr>
 			[% END %]
 		</table>

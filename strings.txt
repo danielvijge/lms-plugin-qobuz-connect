@@ -2,8 +2,8 @@ PLUGIN_QOBUZ_CONNECT
 	EN	Qobuz Connect
 
 PLUGIN_QOBUZ_CONNECT_DESC
-	DE	Spiele aus den Qobuz-Apps auf deinen LMS-Playern: Sie erscheinen dort als Qobuz-Connect-Geräte. Braucht das Qobuz-Plugin und nutzt dessen Konto.
-	EN	Play from the Qobuz apps on your LMS players: they show up there as Qobuz Connect devices. Needs the Qobuz plugin and uses its account.
+	DE	Spiele aus den Qobuz-Apps auf deinen LMS-Playern: Sie erscheinen dort als Qobuz-Connect-Geräte, für jedes Konto im Qobuz-Plugin. Braucht das Qobuz-Plugin.
+	EN	Play from the Qobuz apps on your LMS players: they show up there as Qobuz Connect devices, for every account in the Qobuz plugin. Needs the Qobuz plugin.
 
 PLUGIN_QOBUZ_CONNECT_NEEDS_QOBUZ
 	DE	Qobuz Connect braucht das Qobuz-Plugin, mit einem angemeldeten Konto.
@@ -14,16 +14,12 @@ PLUGIN_QOBUZ_CONNECT_PLAYERS
 	EN	Players
 
 PLUGIN_QOBUZ_CONNECT_PLAYERS_DESC
-	DE	Wähle die Player, die in den Qobuz-Apps erscheinen. Jeder nutzt das Qobuz-Konto, das ihm im Qobuz-Plugin zugewiesen ist (Qobuz-Menü > Konto wählen), und erscheint nur in den Apps dieses Kontos.
-	EN	Choose the players that show up in the Qobuz apps. Each uses the Qobuz account assigned to it in the Qobuz plugin (Qobuz menu > Select account), and shows up only in that account's apps.
+	DE	Diese Player erscheinen in den Qobuz-Apps aller Konten, die im Qobuz-Plugin angemeldet sind, so wählt jeder selbst, wo er hört. Wer einen Player auswählt, spielt darauf mit seinem eigenen Konto, also auch mit seinem eigenen Verlauf und seinen Empfehlungen.
+	EN	These players show up in the Qobuz apps of every account signed in to the Qobuz plugin, so everyone picks their own speakers. Whoever picks a player plays on it with their own account, so plays go to their own history and recommendations.
 
 PLUGIN_QOBUZ_CONNECT_NO_PLAYERS
 	DE	Gerade ist kein Player verbunden.
 	EN	No player is connected right now.
-
-PLUGIN_QOBUZ_CONNECT_ACCOUNT
-	DE	Konto:
-	EN	Account:
 
 PLUGIN_QOBUZ_CONNECT_STATUS_OFF
 	DE	Aus
@@ -44,7 +40,3 @@ PLUGIN_QOBUZ_CONNECT_STATUS_ACTIVE
 PLUGIN_QOBUZ_CONNECT_STATUS_REJECTED
 	DE	Qobuz hat das Konto abgelehnt; melde dich im Qobuz-Plugin neu an.
 	EN	Qobuz refused the account; sign in again in the Qobuz plugin.
-
-PLUGIN_QOBUZ_CONNECT_STATUS_NOACCOUNT
-	DE	Kein Qobuz-Konto
-	EN	No Qobuz account

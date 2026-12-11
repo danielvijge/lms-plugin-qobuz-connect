@@ -40,10 +40,11 @@ my $log = logger('plugin.qobuzconnect');
 my $serverPrefs = preferences('server');
 
 sub new {
-	my ($class, $client, $version) = @_;
+	my ($class, $client, $userId, $version) = @_;
 
 	my $self = bless {
 		client  => $client,
+		userId  => $userId,
 		version => $version,
 		status  => 'connecting',
 		attempt => 0,
@@ -73,8 +74,10 @@ sub stop {
 }
 
 # connecting, ready (visible in the apps), active (an app plays on it),
-# rejected (Qobuz refused the account) or noaccount
+# or rejected (Qobuz refused the account, or it is gone)
 sub status { $_[0]->{status} }
+
+sub userId { $_[0]->{userId} }
 
 sub _name {
 	my ($self) = @_;
@@ -91,9 +94,9 @@ sub _connect {
 
 	return if $self->{stopped} || !$self->{client};
 
-	my ($appId, $token) = Plugins::QobuzConnect::Plugin::credentials($self->{client});
+	my ($appId, $token) = Plugins::QobuzConnect::Plugin::credentials($self->{userId});
 	if (!$token) {
-		$self->{status} = 'noaccount';
+		$self->{status} = 'rejected';
 		return $self->_retry(REJECTED_RETRY);
 	}
 
@@ -343,8 +346,11 @@ sub _command {
 
 	if ($type == MSG_SET_ACTIVE) {
 		return $self->_activate($done) if $body->{active};
-		$self->_deactivate;
-		$client->execute(['pause', 1]) if $self->_status->{playing} == PLAYING_PLAYING;
+		# only if it plays for us, not for another account that took over
+		if ($self->{active}) {
+			$self->_deactivate;
+			$client->execute(['pause', 1]) if $self->_status->{playing} == PLAYING_PLAYING;
+		}
 		return $done->();
 	}
 
@@ -389,6 +395,9 @@ sub _activate {
 	$self->{status} = 'active';
 	main::INFOLOG && $log->is_info && $log->info($self->_name . ': picked in a Qobuz app');
 
+	# streams and play history go to the account that picked the player
+	Plugins::QobuzConnect::Plugin::activated($self->{client}, $self);
+
 	$self->_reportVolume;
 	$self->_report(MSG_RNDR_VOLUME_MUTED, { value => 0 });
 	$self->_report(MSG_RNDR_MAX_AUDIO_QUALITY_CHANGED, {
@@ -401,6 +410,26 @@ sub _activate {
 		$self->_poll;
 		$done->();
 	});
+}
+
+# Another account picked the player: we no longer play.
+sub yield {
+	my ($self) = @_;
+
+	return unless $self->{active};
+
+	main::INFOLOG && $log->is_info && $log->info($self->_name . ': another account took over');
+
+	$self->_report(MSG_RNDR_STATE_UPDATED, { state => {
+		playing_state    => PLAYING_STOPPED,
+		buffer_state     => BUFFER_OK,
+		current_position => { timestamp => M->nowMs, value => 0 },
+		duration         => 0,
+		queue_version    => $self->{queueVersion},
+		current_queue_item_id => $self->{current} ? $self->{current}->{queue_item_id} : -1,
+		next_queue_item_id    => -1,
+	} });
+	$self->_deactivate;
 }
 
 sub _deactivate {
@@ -786,7 +815,7 @@ sub _resolve {
 	return $cb->() unless @missing;
 
 	my @chunk = splice @missing, 0, TRACKS_PER_REQUEST;
-	my ($appId, $token) = Plugins::QobuzConnect::Plugin::credentials($self->{client});
+	my ($appId, $token) = Plugins::QobuzConnect::Plugin::credentials($self->{userId});
 
 	my $weak = $self;
 	weaken($weak);

@@ -3,10 +3,14 @@
 Makes LMS players Qobuz Connect devices: the Qobuz apps on phones, tablets
 and desktops list them next to their other devices, and play on them.
 
-- Needs the official Qobuz plugin, signed in. Each player uses the Qobuz
-  account the Qobuz plugin assigns to it (Qobuz menu > Select account) and
-  shows up only in that account's apps; switching the account moves it.
-- Choose the players under Settings > Advanced > Qobuz Connect.
+- Needs the official Qobuz plugin, signed in. Every player shows up in the
+  apps of every account signed in there, so everyone in the household
+  picks their own speakers.
+- Whoever picks a player plays with their own account: the plugin switches
+  the player to that account in the Qobuz plugin, so streams, history and
+  recommendations are theirs.
+- Players are on by default; switch them off under Settings > Advanced >
+  Qobuz Connect.
 - When an app picks a player, the Connect queue is copied into the
   player's playlist, so LMS controllers, remotes and buttons keep working.
   Tracks Qobuz's autoplay lines up are added as playback reaches them.

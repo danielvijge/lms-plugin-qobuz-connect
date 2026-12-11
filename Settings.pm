@@ -33,9 +33,11 @@ sub handler {
 	$params->{players} = [ map { {
 		id      => $_->id,
 		name    => $_->name,
-		enabled => $prefs->client($_)->get('enabled') ? 1 : 0,
-		statusKey => 'PLUGIN_QOBUZ_CONNECT_STATUS_' . uc(Plugins::QobuzConnect::Plugin::status($_)),
-		account => $usable ? Plugins::QobuzConnect::Plugin::accountName($_) : '',
+		enabled  => Plugins::QobuzConnect::Plugin::isEnabled($_) ? 1 : 0,
+		accounts => [ map { {
+			name      => $_->[0],
+			statusKey => 'PLUGIN_QOBUZ_CONNECT_STATUS_' . uc($_->[1]),
+		} } @{ Plugins::QobuzConnect::Plugin::status($_) } ],
 	} } @players ];
 
 	return $class->SUPER::handler($client, $params);
