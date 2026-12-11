@@ -1,0 +1,28 @@
+[% PROCESS settings/header.html %]
+
+	[% IF !qobuzUsable %]
+		[% WRAPPER setting title="" desc="" %]
+			<p><b>[% "PLUGIN_QOBUZ_CONNECT_NEEDS_QOBUZ" | string %]</b></p>
+		[% END %]
+	[% END %]
+
+	[% WRAPPER setting title="PLUGIN_QOBUZ_CONNECT_PLAYERS" desc="PLUGIN_QOBUZ_CONNECT_PLAYERS_DESC" %]
+		[% IF players.size %]
+		<table>
+			[% FOREACH player = players %]
+			<tr>
+				<td>
+					<input type="checkbox" name="enabled_[% player.id | html %]" id="enabled_[% loop.index %]" value="1" [% IF player.enabled %]checked[% END %] [% IF !qobuzUsable %]disabled[% END %] />
+					<label for="enabled_[% loop.index %]">[% player.name | html %]</label>
+				</td>
+				<td>&nbsp;&nbsp;[% player.statusKey | string %]</td>
+				<td>&nbsp;&nbsp;[% IF player.account %][% "PLUGIN_QOBUZ_CONNECT_ACCOUNT" | string %] [% player.account | html %][% END %]</td>
+			</tr>
+			[% END %]
+		</table>
+		[% ELSE %]
+			<p>[% "PLUGIN_QOBUZ_CONNECT_NO_PLAYERS" | string %]</p>
+		[% END %]
+	[% END %]
+
+[% PROCESS settings/footer.html %]

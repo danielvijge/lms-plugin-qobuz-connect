@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<extension>
+	<id>3CCBB6A6-7D59-49FA-85F6-492A3FBEE9F7</id>
+	<name>PLUGIN_QOBUZ_CONNECT</name>
+	<module>Plugins::QobuzConnect::Plugin</module>
+	<version>0.1.0</version>
+	<description>PLUGIN_QOBUZ_CONNECT_DESC</description>
+	<creator>herr kaste</creator>
+	<category>musicservices</category>
+	<defaultState>enabled</defaultState>
+	<optionsURL>plugins/QobuzConnect/settings/basic.html</optionsURL>
+	<type>2</type><!-- type=extension -->
+
+	<targetApplication>
+		<id>SqueezeCenter</id>
+		<minVersion>8.0</minVersion>
+		<maxVersion>*</maxVersion>
+	</targetApplication>
+</extension>
