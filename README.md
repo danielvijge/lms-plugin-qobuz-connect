@@ -9,14 +9,40 @@ and desktops list them next to their other devices, and play on them.
 - Whoever picks a player plays with their own account: the plugin switches
   the player to that account in the Qobuz plugin, so streams, history and
   recommendations are theirs.
-- Players are on by default; switch them off under Settings > Advanced >
-  Qobuz Connect.
+- Players are on by default; switch them off in the plugin's settings
+  (Settings > Manage Plugins > Qobuz Connect > Settings).
 - When an app picks a player, the Connect queue is copied into the
   player's playlist, so LMS controllers, remotes and buttons keep working.
   Tracks Qobuz's autoplay lines up are added as playback reaches them.
+
+## Install
+
+You need the Qobuz plugin, signed in to at least one account.
+
+1. In LMS, open *Settings > Manage Plugins*.
+2. At the bottom, under *Additional Repositories*, add
+
+   ```
+   https://raw.githubusercontent.com/kaste/lms-plugin-qobuz-connect/main/repo/repo.xml
+   ```
+
+   and apply.
+3. *Qobuz Connect* now shows up among the third-party plugins. Tick it,
+   apply, and let LMS restart.
+
+LMS offers updates from the same repository.
+
+## How it works
 
 The Qobuz plugin does the streaming. This plugin only speaks the Qobuz
 Connect protocol: protobuf messages over a WebSocket to the Qobuz cloud,
 written after the [qobuz-connect](https://github.com/ciaens/qobuz-connect)
 crate (MIT). It relies on internals of the Qobuz plugin and checks for
 them at startup.
+
+## Releasing
+
+Bump the version in `install.xml` and run the *Publish* workflow on GitHub.
+It zips the plugin, publishes the zip as a release, and points
+`repo/repo.xml` at it with the zip's SHA-1, which LMS checks before
+installing.
