@@ -7,7 +7,7 @@
       <category>musicservices</category>
       <desc lang="EN">Play from the Qobuz apps on your LMS players: they show up there as Qobuz Connect devices, for every account in the Qobuz plugin. Needs the Qobuz plugin.</desc>
       <url>https://github.com/kaste/lms-plugin-qobuz-connect/releases/download/0.1.0/QobuzConnect.zip</url>
-      <sha>0000000000000000000000000000000000000000</sha>
+      <sha>4bd8ef6904435ec43492b6c63d54652cf9b062c4</sha>
       <creator>herr kaste</creator>
     </plugin>
   </plugins>
