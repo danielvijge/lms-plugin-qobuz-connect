@@ -42,7 +42,8 @@ them at startup.
 
 ## Releasing
 
-Bump the version in `install.xml` and run the *Publish* workflow on GitHub.
-It zips the plugin, publishes the zip as a release, and points
-`repo/repo.xml` at it with the zip's SHA-1, which LMS checks before
-installing.
+Bump the version in `install.xml`, commit, and push a tag named after it
+(`git tag 0.2.0 && git push origin 0.2.0`). The *Publish* workflow zips the
+plugin, publishes the zip as a release, and then points `repo/repo.xml` at
+it with the zip's SHA-1, which LMS checks before installing. Running the
+workflow by hand releases the version in `install.xml`.

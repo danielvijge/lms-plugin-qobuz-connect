@@ -1,9 +1,13 @@
 name: Publish
 
-# Bump the version in install.xml, then run this: it zips the plugin,
-# publishes the zip as a release and points repo/repo.xml at it.
+# Releases the plugin. Bump the version in install.xml, then push a tag
+# named after it, or run this by hand to release that version. It zips the
+# plugin, publishes the zip as a release, and then points repo/repo.xml,
+# which LMS reads, at it.
 
 on:
+  push:
+    tags: ['*']
   workflow_dispatch:
 
 permissions:
@@ -18,24 +22,36 @@ jobs:
 
       - name: Read the version
         id: version
-        run: echo "version=$(grep -oP '(?<=<version>)[^<]+' install.xml)" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(grep -oP '(?<=<version>)[^<]+' install.xml)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in install.xml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Zip the plugin
-        run: zip -r QobuzConnect.zip *.pm HTML install.xml strings.txt README.md
-
-      - name: Point repo.xml at the release
-        run: |
-          perl repo/release.pl repo/repo.xml "${{ steps.version.outputs.version }}" QobuzConnect.zip \
-            "https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.version }}"
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git add repo/repo.xml
-          git commit -m "Release ${{ steps.version.outputs.version }}"
-          git push origin HEAD:${{ github.ref_name }}
+        run: zip -r "$RUNNER_TEMP/QobuzConnect.zip" *.pm HTML install.xml strings.txt README.md
 
       - name: Publish the release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
           name: Version ${{ steps.version.outputs.version }}
-          files: QobuzConnect.zip
+          files: ${{ runner.temp }}/QobuzConnect.zip
+
+      # only once the zip is out, so LMS never sees a version it can't download
+      - name: Point repo.xml at the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch origin "$BRANCH"
+          git checkout -B "$BRANCH" "origin/$BRANCH"
+          perl repo/release.pl repo/repo.xml "$VERSION" "$RUNNER_TEMP/QobuzConnect.zip" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION"
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git commit -am "Point repo.xml at release $VERSION"
+          git push origin "$BRANCH"
