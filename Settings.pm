@@ -21,13 +21,15 @@ sub handler {
 
 	my @players = sort { lc($a->name) cmp lc($b->name) } Slim::Player::Client::clients();
 
-	if ($params->{saveSettings}) {
+	my $usable = Plugins::QobuzConnect::Plugin::qobuzIsUsable();
+
+	# The switches are disabled, so not sent, while Qobuz is unusable:
+	# saving then would switch every player off.
+	if ($params->{saveSettings} && $usable) {
 		for my $player (@players) {
 			$prefs->client($player)->set('enabled', $params->{ 'enabled_' . $player->id } ? 1 : 0);
 		}
 	}
-
-	my $usable = Plugins::QobuzConnect::Plugin::qobuzIsUsable();
 
 	$params->{qobuzUsable} = $usable;
 	$params->{players} = [ map { {
