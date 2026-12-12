@@ -30,8 +30,19 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # a released version keeps its zip: LMS installs by version and SHA
+      - name: Refuse to release a version twice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "::error::Version $VERSION is released already; bump it in install.xml"
+            exit 1
+          fi
+
       - name: Zip the plugin
-        run: zip -r "$RUNNER_TEMP/QobuzConnect.zip" *.pm HTML install.xml strings.txt README.md
+        run: sh repo/package.sh "$RUNNER_TEMP/QobuzConnect.zip"
 
       - name: Publish the release
         uses: softprops/action-gh-release@v3
@@ -53,5 +64,7 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION"
           git config user.name github-actions
           git config user.email github-actions@github.com
-          git commit -am "Point repo.xml at release $VERSION"
+          git add repo/repo.xml
+          git diff --cached --quiet && exit 0
+          git commit -m "Point repo.xml at release $VERSION"
           git push origin "$BRANCH"

@@ -46,4 +46,7 @@ Bump the version in `install.xml`, commit, and push a tag named after it
 (`git tag 0.2.0 && git push origin 0.2.0`). The *Publish* workflow zips the
 plugin, publishes the zip as a release, and then points `repo/repo.xml` at
 it with the zip's SHA-1, which LMS checks before installing. Running the
-workflow by hand releases the version in `install.xml`.
+workflow by hand releases the version in `install.xml`. The zip holds the
+committed plugin files only, and the same commit always gives the same zip.
+A version that is released already is refused, so a released zip never
+changes.
