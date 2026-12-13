@@ -89,7 +89,7 @@ sub currentPlaylistUpdateTime { $_[0]->{updated} }
 sub execute {
 	my ($self, $cmd) = @_;
 	my @c = @$cmd;
-	push @{ $self->{commands} }, join(' ', map { ref $_ ? '[' . join(' ', @$_) . ']' : $_ // 'undef' } @c);
+	push @{ $self->{commands} }, join(' ', map { ref $_ eq 'HASH' ? '{' . join(' ', %$_) . '}' : ref $_ ? '[' . join(' ', @$_) . ']' : $_ // 'undef' } @c);
 
 	my $pl = $self->{playlist};
 	if ($c[0] eq 'playlist') {
@@ -100,7 +100,7 @@ sub execute {
 		elsif ($op eq 'addtracks') { push @$pl, @{ $c[3] } }
 		elsif ($op eq 'add')       { push @$pl, $c[2] }
 		elsif ($op eq 'play')      { @$pl = ($c[2]); $self->{index} = 0; $self->{mode} = 'play'; $self->{time} = 0 }
-		elsif ($op eq 'index')     { $self->{index} = $c[2]; $self->{mode} = 'play'; $self->{time} = 0 }
+		elsif ($op eq 'index')     { $self->{index} = $c[2]; $self->{mode} = 'play'; $self->{time} = $c[5] ? $c[5]->{timeOffset} : 0 }
 		elsif ($op eq 'delete')    { splice @$pl, $c[2], 1; $self->{index}-- if $c[2] < $self->{index} }
 		elsif ($op eq 'move') {
 			my ($from, $to) = @c[2, 3];
@@ -164,9 +164,28 @@ my @OTHER = ('qobuz://2001.flac', 'qobuz://2002.flac', 'qobuz://2003.flac');
 # A player an app plays the album on, at its second track, 30 s in. Our own
 # changes to the LMS playlist are long done.
 sub setup {
+	my $t = joined();
+	my $player = $t->{player};
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING(), current_position => 30_000,
+	                            current_track => $ALBUM[1], next_track => $ALBUM[2], queue_version => $VERSION });
+	later($t);
+	$player->{time} = 45;
+	later($t);
+
+	@{ $t->{sent} } = ();
+	$player->{commands} = [];
+	return $t;
+}
+
+# A player in the session as renderer 14, which knows the queue; no app
+# plays on it.
+sub joined {
 	my $player = FakePlayer->new;
 	my $renderer = Plugins::QobuzConnect::Renderer->new($player, 1234, '0.1.1');
 	$renderer->{urls}->{ $_->{track_id} } = "qobuz://$_->{track_id}.flac" for @ALBUM;
+	$renderer->{rendererId} = 14;
 
 	my @sent;
 	{
@@ -177,16 +196,19 @@ sub setup {
 	my $t = { player => $player, renderer => $renderer, sent => \@sent };
 
 	app($t, MSG_QUEUE_STATE(), { queue_version => $VERSION, tracks => \@ALBUM });
-	app($t, MSG_SET_ACTIVE(), { active => 1 });
-	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING(), current_position => 30_000,
-	                            current_track => $ALBUM[1], next_track => $ALBUM[2], queue_version => $VERSION });
-	later($t);
-	$player->{time} = 45;
-	later($t);
-
-	@sent = ();
-	$player->{commands} = [];
 	return $t;
+}
+
+# Another device, renderer 13, plays item `item` of the queue, at `ms`, and
+# is the active one.
+sub playsElsewhere {
+	my ($t, $playing, $item, $ms) = @_;
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 13 });
+	app($t, MSG_RENDERER_STATE_UPDATED(), { renderer_id => 13, status => 1, player_state => {
+		playing_state => $playing, current_position => { timestamp => 0, value => $ms },
+		# proto3 leaves out item 0
+		$item ? (current_queue_item_id => $item) : (),
+	} });
 }
 
 sub app {
@@ -409,6 +431,91 @@ subtest 'a playlist with other tracks among the Qobuz ones: the player steps bac
 	later($t);
 	is_deeply([ map { $_->{ctrl_srvr_set_active_renderer} } sentOfType($t, MSG_SET_ACTIVE_RENDERER()) ],
 		[ { renderer_id => -1 } ], 'it steps back at the other track');
+};
+
+# Picking the player while another device plays: the cloud doesn't always
+# say where (seen with the web player); the player continues from that
+# device's last state.
+
+subtest 'picked while another device plays, the cloud says nothing: it continues there' => sub {
+	for my $case ([ 'second track', 1, $ALBUM_URLS[1] ], [ 'first track, item 0', 0, $ALBUM_URLS[0] ]) {
+		my ($name, $item, $url) = @$case;
+		my $t = joined();
+		playsElsewhere($t, PLAYING_PLAYING(), $item, 20_000);
+		$now += 3;
+
+		# in the order the cloud sends them
+		app($t, MSG_SET_ACTIVE(), { active => 1 });
+		app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+
+		is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, "$name: LMS holds the queue");
+		is($t->{player}->url, $url, "$name: at the track the device played");
+		is($t->{player}->{time}, 23, "$name: where it is by now");
+		is($t->{player}->{mode}, 'play', "$name: playing");
+
+		later($t);
+		is(reported($t)->{playing_state}, PLAYING_PLAYING(), "$name: the app is told");
+		is(reported($t)->{current_queue_item_id}, $item, "$name: that track");
+	}
+};
+
+subtest 'picked while another device plays, the cloud says where: that wins' => sub {
+	my $t = joined();
+	playsElsewhere($t, PLAYING_PLAYING(), 1, 20_000);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED(), current_position => 5_000,
+	                            current_track => $ALBUM[2], queue_version => $VERSION });
+
+	is($t->{player}->url, $ALBUM_URLS[2], 'its track');
+	is($t->{player}->{time}, 5, 'its position');
+	is($t->{player}->{mode}, 'pause', 'paused');
+};
+
+subtest 'picked while another device plays, the cloud says the track, paused, no position: it plays on' => sub {
+	my $t = joined();
+	playsElsewhere($t, PLAYING_PLAYING(), 1, 20_000);
+	$now += 3;
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED(), current_track => $ALBUM[1],
+	                            next_track => $ALBUM[2], queue_version => $VERSION });
+
+	is($t->{player}->url, $ALBUM_URLS[1], 'the track the device played');
+	is($t->{player}->{time}, 23, 'where it is by now');
+	is($t->{player}->{mode}, 'play', 'playing');
+
+	# later, a pause is a pause
+	$now += 10;
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED() });
+	is($t->{player}->{mode}, 'pause', 'paused later on');
+};
+
+subtest 'switched away and picked again while the other device plays: it continues there' => sub {
+	my $t = setup();
+	app($t, MSG_SET_ACTIVE(), {});
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 13 });
+	is($t->{player}->{mode}, 'pause', 'paused when switched away');
+
+	playsElsewhere($t, PLAYING_PLAYING(), 1, 46_000);
+	$now += 2;
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+
+	is($t->{player}->url, $ALBUM_URLS[1], 'the track the device played');
+	is($t->{player}->{time}, 48, 'where it is by now');
+	is($t->{player}->{mode}, 'play', 'playing');
+	is(reported($t)->{current_position}->{value}, 48_000, 'the app is told where, even before the stream opens');
+};
+
+subtest 'picked while another device is paused: it waits for the cloud' => sub {
+	my $t = joined();
+	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+
+	isnt($t->{player}->{mode}, 'play', 'not playing');
 };
 
 done_testing;

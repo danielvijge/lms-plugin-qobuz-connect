@@ -250,7 +250,15 @@ sub _handle {
 	my $type = $message->{message_type} || 0;
 	my $body = M->body($message) || {};
 
-	main::DEBUGLOG && $log->is_debug && $log->debug($self->_name . ": message $type " . Data::Dump::dump($body));
+	if (main::DEBUGLOG && $log->is_debug) {
+		# every renderer's state comes every few seconds: only its changes
+		if ($type == MSG_RENDERER_STATE_UPDATED) {
+			$self->_logRendererState($body);
+		}
+		else {
+			$log->debug($self->_name . ": message $type " . Data::Dump::dump($body));
+		}
+	}
 
 	if ($type == MSG_ADD_RENDERER) {
 		my $info = $body->{device_info} || {};
@@ -264,11 +272,16 @@ sub _handle {
 	elsif ($type == MSG_SESSION_STATE) {
 		$self->{sessionUuid} = $body->{session_uuid};
 		$self->{queueVersion} = $body->{queue_version};
+		$self->{activeRenderer} = $body->{active_renderer_id};
 		$self->_askQueueState;
 	}
 	elsif ($type == MSG_ACTIVE_RENDERER_CHANGED) {
 		# another device took over
 		$self->_deactivate if ($body->{value} // -1) != ($self->{rendererId} // -2);
+		$self->{activeRenderer} = $body->{value};
+	}
+	elsif ($type == MSG_RENDERER_STATE_UPDATED) {
+		$self->{playback}->{ $body->{renderer_id} // -1 } = { state => $body->{player_state} || {}, at => Time::HiRes::time() };
 	}
 	elsif ($type == MSG_ERROR) {
 		$log->warn($self->_name . ": Qobuz Connect error $body->{code}: $body->{message}");
@@ -294,8 +307,27 @@ sub _handle {
 	}
 	elsif ($type >= MSG_SET_STATE && $type <= MSG_MUTE_VOLUME) {
 		$self->{queueVersion} = $body->{queue_version} if $type == MSG_SET_STATE && $body->{queue_version};
+		# now, while the device we take over from is still the active one
+		$self->{handover} = $self->_handover if $type == MSG_SET_ACTIVE && $body->{active} && !$self->{active};
 		$self->_enqueue(sub { $self->_command($type, $body, @_) });
 	}
+}
+
+# Debug log: what the cloud tells controllers about a renderer, when it changed
+sub _logRendererState {
+	my ($self, $body) = @_;
+
+	my $id     = $body->{renderer_id} // -1;
+	my $state  = $body->{player_state} || {};
+	my $status = ('unknown', 'active', 'active but disconnected', 'inactive')[ $body->{status} || 0 ] // $body->{status};
+	my $line   = sprintf('%s, playing state %s, item %s at %.1fs', $status, $state->{playing_state} // '-',
+		$state->{current_queue_item_id} // '-', (($state->{current_position} || {})->{value} || 0) / 1000);
+
+	my $seen = $self->{rendererStates} ||= {};
+	return if ($seen->{$id} // '') eq $line;
+	$seen->{$id} = $line;
+
+	$log->debug($self->_name . ": renderer $id is $line");
 }
 
 # Commands and queue states are handled one at a time, as loading tracks
@@ -369,7 +401,7 @@ sub _command {
 	return $done->() unless $self->{active};
 
 	if ($type == MSG_SET_STATE) {
-		return $self->_setState($body, sub {
+		return $self->_setState($self->_handoverState($body), sub {
 			$self->_reportState(1);
 			$done->();
 		});
@@ -417,11 +449,86 @@ sub _activate {
 		network_type      => NETWORK_WIFI,
 	});
 
+	# Picked while another device plays: the cloud may not say where it was,
+	# or only the track, paused, without a position. The player plays on
+	# from where that device was, see _handover.
+	my $handover = delete $self->{handover};
+	$self->{takingOver} = $handover && { %$handover, pickedAt => Time::HiRes::time() };
+
 	$self->_mirror(sub {
-		$self->_reportState(1);
-		$self->_poll;
-		$done->();
+		my $finish = sub {
+			$self->_reportState(1);
+			$self->_poll;
+			$done->();
+		};
+		return $self->_takeOver($handover, $finish) if $handover && !$self->{current};
+		$finish->();
 	});
+}
+
+# Where the device we take over from was, if it played: its last state, as
+# the cloud passes it on to controllers.
+sub _handover {
+	my ($self) = @_;
+
+	my $id = $self->{activeRenderer} // return;
+	return if $id == ($self->{rendererId} // -2);
+
+	my $last = ($self->{playback} || {})->{$id} or return;
+	my $state = $last->{state};
+	return unless ($state->{playing_state} || 0) == PLAYING_PLAYING;
+
+	return {
+		item     => $state->{current_queue_item_id} // 0,
+		position => ($state->{current_position} || {})->{value} || 0,
+		at       => $last->{at},
+	};
+}
+
+# where the device would be by now, in ms
+sub _handoverPosition {
+	my ($handover) = @_;
+	return $handover->{position} + int((Time::HiRes::time() - $handover->{at}) * 1000);
+}
+
+# Continues where the other device was, at once; should the cloud say
+# where after all, see _handoverState.
+sub _takeOver {
+	my ($self, $handover, $cb) = @_;
+
+	my $order = $self->{order};
+	my ($track) = grep { ($_->{queue_item_id} // 0) == $handover->{item} } @$order;
+	return $cb->() unless $track;
+
+	main::INFOLOG && $log->is_info && $log->info($self->_name . ': continues where the other device played');
+
+	$self->_applyState({
+		playing_state    => PLAYING_PLAYING,
+		current_track    => $track,
+		next_track       => $order->[ _indexOf($order, $track) + 1 ],
+		current_position => _handoverPosition($handover),
+	}, $cb);
+}
+
+# The cloud's first state right after we were picked: when it names the
+# track the other device played but no position, it comes paused, while
+# that device played on until the switch. That is where the music is.
+sub _handoverState {
+	my ($self, $state) = @_;
+
+	my $handover = delete $self->{takingOver} or return $state;
+	my $current = $state->{current_track} or return $state;
+
+	return $state if defined $state->{current_position};
+	return $state if ($current->{queue_item_id} // 0) != $handover->{item};
+	return $state if ($state->{playing_state} || 0) == PLAYING_STOPPED;
+	return $state if Time::HiRes::time() - $handover->{pickedAt} > LOAD_GRACE;
+
+	return {
+		%$state,
+		playing_state    => PLAYING_PLAYING,
+		current_position => _handoverPosition($handover),
+	};
 }
 
 # Another account picked the player: we no longer play.
@@ -458,7 +565,9 @@ sub _deactivate {
 	$self->{active} = 0;
 	$self->{status} = 'ready' if $self->{status} eq 'active';
 	Slim::Utils::Timers::killTimers($self, \&_poll);
-	$self->_resetQueue;
+	# The queue stays: the cloud keeps us up to date with it, and when we
+	# are picked again, it may not send it before what to play.
+	$self->_resetPlayback;
 }
 
 sub _resetQueue {
@@ -468,6 +577,14 @@ sub _resetQueue {
 	$self->{autoplay} = [];
 	$self->{autoplayReached} = 0;
 	$self->{order}    = [];
+	$self->_resetPlayback;
+}
+
+sub _resetPlayback {
+	my ($self) = @_;
+
+	$self->{takingOver} = undef;
+	$self->{startedAt}  = undef;
 	$self->{mirrored} = undef;
 	$self->{current}  = undef;
 	$self->{next}     = undef;
@@ -596,23 +713,24 @@ sub _applyState {
 	}
 
 	if ($current && !($self->{current} && _same($self->{current}, $current))) {
+		my $position = $state->{current_position};
 		my $started = sub {
-			$self->_seek($state->{current_position}) if $state->{current_position};
 			$client->execute(['pause', 1]) if $playing == PLAYING_PAUSED;
-			$self->{current}  = $current;
-			$self->{next}     = $next;
-			$self->{loadedAt} = Time::HiRes::time();
+			$self->{current}   = $current;
+			$self->{next}      = $next;
+			$self->{loadedAt}  = Time::HiRes::time();
+			$self->{startedAt} = $position || 0;
 			$done->();
 		};
 
 		my $index = $self->_mirroredIndex($current);
 		if (defined $index) {
-			$client->execute(['playlist', 'index', $index]);
+			$self->_jump($index, $position);
 			return $started->();
 		}
 
 		# not in LMS yet: play it with the next track behind, until the queue arrives
-		return $self->_loadPair($current, $next, sub {
+		return $self->_loadPair($current, $next, $position, sub {
 			$self->_askQueueState;
 			$started->();
 		});
@@ -701,16 +819,18 @@ sub _startLoaded {
 	my $index = _indexOf($self->{mirrored}, $start);
 	return unless defined $index;
 
-	$self->{client}->execute(['playlist', 'index', $index]);
-	$self->{current}  = $self->{mirrored}->[$index];
-	$self->{next}     = $self->{mirrored}->[$index + 1];
-	$self->{loadedAt} = Time::HiRes::time();
+	$self->_jump($index);
+	$self->{current}   = $self->{mirrored}->[$index];
+	$self->{next}      = $self->{mirrored}->[$index + 1];
+	$self->{loadedAt}  = Time::HiRes::time();
+	$self->{startedAt} = 0;
 	$self->_reportState(1);
 }
 
-# Until the queue arrives: play `track`, with `next` queued behind it.
+# Until the queue arrives: play `track` from `position` (ms), with `next`
+# queued behind it.
 sub _loadPair {
-	my ($self, $track, $next, $cb) = @_;
+	my ($self, $track, $next, $position, $cb) = @_;
 
 	my @tracks = grep { $_ } $track, $next;
 
@@ -719,11 +839,24 @@ sub _loadPair {
 		my ($url, $nextUrl) = map { $self->{urls}->{ $_->{track_id} } } @tracks;
 
 		$self->_touched;
-		$client->execute(['playlist', 'play', $url]) if $url;
-		$client->execute(['playlist', 'add', $nextUrl]) if $nextUrl;
+		if ($url) {
+			$client->execute(['playlist', 'clear']);
+			$client->execute(['playlist', 'add', $_]) for grep { $_ } $url, $nextUrl;
+			$self->_jump(0, $position);
+		}
 		$self->{mirrored} = undef;
 		$cb->();
 	});
+}
+
+# Plays the track at `index` of the LMS playlist, from `position` (ms). LMS
+# starts the stream there: a seek right after the jump would be lost, or
+# compared against the old track's time.
+sub _jump {
+	my ($self, $index, $position) = @_;
+
+	my $seconds = ($position || 0) / 1000;
+	$self->{client}->execute(['playlist', 'index', $index, undef, undef, $seconds ? { timeOffset => $seconds } : undef]);
 }
 
 # Replaces whatever follows the current track in the LMS playlist.
@@ -800,6 +933,13 @@ sub _reportState {
 		$self->{duration} = int($status->{duration} * 1000);
 	}
 	my $position = $ours || $detached ? $self->{position} : 0;
+	# Right after a jump, LMS shows 0 until the stream opens, or for a moment
+	# some other time: where we started the track is closer.
+	if ($loading && defined $self->{startedAt}
+		&& ($position < $self->{startedAt} || $position > $self->{startedAt} + LOAD_GRACE * 1000))
+	{
+		$position = $self->{startedAt};
+	}
 	my $duration = $ours || $detached ? $self->{duration} : 0;
 
 	if (($self->{volume} // -1) != $status->{volume}) {
