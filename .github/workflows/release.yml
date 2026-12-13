@@ -1,9 +1,10 @@
 name: Publish
 
-# Releases the plugin. Bump the version in install.xml, then push a tag
-# named after it, or run this by hand to release that version. It zips the
-# plugin, publishes the zip as a release, and then points repo/repo.xml,
-# which LMS reads, at it.
+# Releases the plugin: push a tag named after the version, like 1.2.3, on
+# the commit to release. Run by hand, it releases the version in
+# install.xml. It zips the plugin with that version in its install.xml,
+# publishes the zip as a release, and then points repo/repo.xml, which LMS
+# reads, at it; install.xml on the default branch gets the version too.
 
 on:
   push:
@@ -23,9 +24,14 @@ jobs:
       - name: Read the version
         id: version
         run: |
-          version=$(grep -oP '(?<=<version>)[^<]+' install.xml)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in install.xml"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=$GITHUB_REF_NAME
+          else
+            version=$(grep -oP '(?<=<version>)[^<]+' install.xml)
+          fi
+          # LMS compares versions number by number
+          if ! printf '%s' "$version" | grep -qE '^[0-9]+(\.[0-9]+)*$'; then
+            echo "::error::$version isn't a version: numbers and dots, like 1.2.3"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -41,8 +47,18 @@ jobs:
             exit 1
           fi
 
+      # LMS tells installed from available versions by install.xml: the zip
+      # carries the version, set in a tree of its own, so the tag can name a
+      # commit that still has the old one
       - name: Zip the plugin
-        run: sh repo/package.sh "$RUNNER_TEMP/QobuzConnect.zip"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index"
+          git read-tree HEAD
+          blob=$(git show HEAD:install.xml | perl repo/set-version.pl "$VERSION" | git hash-object -w --stdin)
+          git update-index --cacheinfo "100644,$blob,install.xml"
+          sh repo/package.sh "$RUNNER_TEMP/QobuzConnect.zip" "$(git write-tree)"
 
       - name: Publish the release
         uses: softprops/action-gh-release@v3
@@ -53,7 +69,7 @@ jobs:
           files: ${{ runner.temp }}/QobuzConnect.zip
 
       # only once the zip is out, so LMS never sees a version it can't download
-      - name: Point repo.xml at the release
+      - name: Point repo.xml at the release, and set the version
         env:
           VERSION: ${{ steps.version.outputs.version }}
           BRANCH: ${{ github.event.repository.default_branch }}
@@ -64,7 +80,9 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION"
           git config user.name github-actions
           git config user.email github-actions@github.com
-          git add repo/repo.xml
+          perl repo/set-version.pl "$VERSION" < install.xml > "$RUNNER_TEMP/install.xml"
+          cp "$RUNNER_TEMP/install.xml" install.xml
+          git add repo/repo.xml install.xml
           git diff --cached --quiet && exit 0
-          git commit -m "Point repo.xml at release $VERSION"
+          git commit -m "Release $VERSION"
           git push origin "$BRANCH"
