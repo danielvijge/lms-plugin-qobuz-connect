@@ -8,14 +8,35 @@
 
 	[% WRAPPER setting title="PLUGIN_QOBUZ_CONNECT_PLAYERS" desc="PLUGIN_QOBUZ_CONNECT_PLAYERS_DESC" %]
 		[% IF players.size %]
-		<table>
+		<style>
+			table.qobuzConnectPlayers { border-collapse: collapse; }
+			table.qobuzConnectPlayers th { text-align: left; font-weight: normal; opacity: 0.7; padding: 0 2em 0.4em 0; }
+			table.qobuzConnectPlayers td { vertical-align: middle; padding: 0.2em 2em 0.2em 0; }
+			table.qobuzConnectPlayers .switch { padding-right: 0.5em; }
+		</style>
+		<table class="qobuzConnectPlayers">
+			<tr>
+				<th class="switch"></th>
+				<th>[% "PLUGIN_QOBUZ_CONNECT_COLUMN_DEVICE" | string %]</th>
+				<th>[% "PLUGIN_QOBUZ_CONNECT_COLUMN_ICON" | string %]</th>
+				<th>[% "PLUGIN_QOBUZ_CONNECT_COLUMN_STATUS" | string %]</th>
+			</tr>
 			[% FOREACH player = players %]
 			<tr>
-				<td>
+				<td class="switch">
 					<input type="checkbox" name="enabled_[% player.id | html %]" id="enabled_[% loop.index %]" value="1" [% IF player.enabled %]checked[% END %] [% IF !qobuzUsable %]disabled[% END %] />
+				</td>
+				<td>
 					<label for="enabled_[% loop.index %]">[% player.name | html %]</label>
 				</td>
-				<td>&nbsp;&nbsp;
+				<td>
+					<select class="stdedit" name="device_type_[% player.id | html %]" [% IF !qobuzUsable %]disabled[% END %]>
+					[% FOREACH type = deviceTypes %]
+						<option value="[% type %]" [% IF type == player.deviceType %]selected[% END %]>[% "PLUGIN_QOBUZ_CONNECT_TYPE_$type" | string %]</option>
+					[% END %]
+					</select>
+				</td>
+				<td>
 				[% FOREACH account = player.accounts %]
 					[% account.name | html %]: [% account.statusKey | string %][% IF !loop.last %]<br />[% END %]
 				[% END %]

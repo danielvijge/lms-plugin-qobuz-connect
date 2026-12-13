@@ -45,6 +45,7 @@ use constant LOAD_GRACE => 3;
 use constant TRACKS_PER_REQUEST => 50;
 
 my $log = logger('plugin.qobuzconnect');
+my $prefs = preferences('plugin.qobuzconnect');
 my $serverPrefs = preferences('server');
 
 sub new {
@@ -1249,7 +1250,7 @@ sub _deviceInfo {
 		brand         => 'Lyrion',
 		model         => $client->modelName || 'Music Server player',
 		serial_number => '',
-		type          => DEVICE_SPEAKER,
+		type          => M->deviceType($prefs->client($client)->get('deviceType')),
 		capabilities  => {
 			min_audio_quality     => QUALITY_MP3,
 			max_audio_quality     => QUALITY_HIRES_LEVEL3,

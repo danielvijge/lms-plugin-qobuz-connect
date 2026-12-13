@@ -15,7 +15,7 @@ sub page {
 	return Slim::Web::HTTP::CSRF->protectURI('plugins/QobuzConnect/settings/basic.html');
 }
 
-# One switch per player: whether it shows up in the Qobuz apps.
+# Per player: whether it shows up in the Qobuz apps, and with which icon.
 sub handler {
 	my ($class, $client, $params) = @_;
 
@@ -28,6 +28,13 @@ sub handler {
 	if ($params->{saveSettings} && $usable) {
 		for my $player (@players) {
 			$prefs->client($player)->set('enabled', $params->{ 'enabled_' . $player->id } ? 1 : 0);
+
+			# Only a change: the player then joins again, with its new icon.
+			my $deviceType = $params->{ 'device_type_' . $player->id } // '';
+			if ($deviceType ne Plugins::QobuzConnect::Plugin::deviceType($player)
+			    && grep { $_ eq $deviceType } Plugins::QobuzConnect::Messages->deviceTypes) {
+				$prefs->client($player)->set('deviceType', $deviceType);
+			}
 		}
 	}
 
@@ -35,12 +42,14 @@ sub handler {
 	$params->{players} = [ map { {
 		id      => $_->id,
 		name    => $_->name,
+		deviceType => Plugins::QobuzConnect::Plugin::deviceType($_),
 		enabled  => Plugins::QobuzConnect::Plugin::isEnabled($_) ? 1 : 0,
 		accounts => [ map { {
 			name      => $_->[0],
 			statusKey => 'PLUGIN_QOBUZ_CONNECT_STATUS_' . uc($_->[1]),
 		} } @{ Plugins::QobuzConnect::Plugin::status($_) } ],
 	} } @players ];
+	$params->{deviceTypes} = [ Plugins::QobuzConnect::Messages->deviceTypes ];
 
 	return $class->SUPER::handler($client, $params);
 }

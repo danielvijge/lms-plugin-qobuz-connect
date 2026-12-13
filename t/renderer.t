@@ -60,8 +60,9 @@ package Slim::Utils::Prefs;
 sub import { no strict 'refs'; *{ caller() . '::preferences' } = sub { bless {}, 'FakePrefs' }; }
 
 package FakePrefs;
+our $deviceType;
 sub client { $_[0] }
-sub get    { $_[1] eq 'volume' ? 50 : 0 }
+sub get    { $_[1] eq 'volume' ? 50 : $_[1] eq 'deviceType' ? $deviceType : 0 }
 
 package Slim::Utils::Timers;
 sub setTimer   { }
@@ -516,6 +517,17 @@ subtest 'picked while another device is paused: it waits for the cloud' => sub {
 	app($t, MSG_SET_ACTIVE(), { active => 1 });
 
 	isnt($t->{player}->{mode}, 'play', 'not playing');
+};
+
+subtest 'the apps show the icon picked in the settings' => sub {
+	my $t = joined();
+	is($t->{renderer}->_deviceInfo->{type}, 1, 'a speaker unless picked otherwise');
+
+	local $FakePrefs::deviceType = 'HEADPHONES';
+	is($t->{renderer}->_deviceInfo->{type}, 8, 'headphones when picked');
+
+	local $FakePrefs::deviceType = 'GRAMOPHONE';
+	is($t->{renderer}->_deviceInfo->{type}, 1, 'a speaker for an unknown icon');
 };
 
 done_testing;
