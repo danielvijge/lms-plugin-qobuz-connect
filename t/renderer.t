@@ -244,7 +244,7 @@ sub steppedBack {
 	is_deeply($leave, { renderer_id => -1 }, "$name: no device is the active one any more");
 
 	my $state = reported($t);
-	is($state->{playing_state}, PLAYING_STOPPED(), "$name: the queue is reported stopped");
+	is($state->{playing_state}, PLAYING_PAUSED(), "$name: the queue is reported paused");
 	is($state->{current_queue_item_id}, 1, "$name: at the track it played");
 	is($state->{current_position}->{value}, 45_000, "$name: where it was");
 	ok(!$t->{renderer}->{active}, "$name: the player no longer plays for the apps");

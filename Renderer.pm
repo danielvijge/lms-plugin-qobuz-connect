@@ -539,15 +539,16 @@ sub yield {
 
 	main::INFOLOG && $log->is_info && $log->info($self->_name . ': another account took over');
 
-	$self->_report(MSG_RNDR_STATE_UPDATED, { state => $self->_stoppedState(0) });
+	$self->_report(MSG_RNDR_STATE_UPDATED, { state => $self->_idleState(PLAYING_STOPPED, 0) });
 	$self->_deactivate;
 }
 
-sub _stoppedState {
-	my ($self, $position) = @_;
+# The queue as it was, not playing here, at `position` (ms)
+sub _idleState {
+	my ($self, $playing, $position) = @_;
 
 	return {
-		playing_state    => PLAYING_STOPPED,
+		playing_state    => $playing,
 		buffer_state     => BUFFER_OK,
 		current_position => { timestamp => M->nowMs, value => $position || 0 },
 		duration         => $position ? $self->{duration} || 0 : 0,
@@ -1005,8 +1006,9 @@ sub _playsSomethingElse {
 	return 1;
 }
 
-# Like a receiver switched to another source: the apps get the queue as it
-# stopped, and with no device active, each plays it on itself from there.
+# Like a receiver switched to another source: the apps get the queue paused
+# where LMS left it (stopped, they dropped it), and with no device active,
+# each plays it on itself from there.
 # We let go before the cloud tells us we are no longer active, which would
 # pause LMS. Only picking the player in an app brings it back.
 sub _stepBack {
@@ -1014,7 +1016,7 @@ sub _stepBack {
 
 	main::INFOLOG && $log->is_info && $log->info($self->_name . ': LMS plays something else, the apps take the queue');
 
-	$self->_report(MSG_RNDR_STATE_UPDATED, { state => $self->_stoppedState($self->{position}) });
+	$self->_report(MSG_RNDR_STATE_UPDATED, { state => $self->_idleState(PLAYING_PAUSED, $self->{position}) });
 	$self->_deactivate;
 	$self->_report(MSG_SET_ACTIVE_RENDERER, { renderer_id => -1 });
 }
