@@ -14,6 +14,9 @@ and desktops list them next to their other devices, and play on them.
 - When an app picks a player, the Connect queue is copied into the
   player's playlist, so LMS controllers, remotes and buttons keep working.
   Tracks Qobuz's autoplay lines up are added as playback reaches them.
+- The LMS controls stay in charge too. Play other Qobuz music from LMS and
+  it becomes the queue in the apps. Play anything else and the apps show
+  their queue paused; press play there to bring it back.
 
 ## Install
 
@@ -39,6 +42,10 @@ Connect protocol: protobuf messages over a WebSocket to the Qobuz cloud,
 written after the [qobuz-connect](https://github.com/ciaens/qobuz-connect)
 crate (MIT). It relies on internals of the Qobuz plugin and checks for
 them at startup.
+
+## Tests
+
+`perl t/renderer.t` runs the renderer against a fake LMS player.
 
 ## Releasing
 
