@@ -15,8 +15,10 @@ and desktops list them next to their other devices, and play on them.
   player's playlist, so LMS controllers, remotes and buttons keep working.
   Tracks Qobuz's autoplay lines up are added as playback reaches them.
 - The LMS controls stay in charge too. Play other Qobuz music from LMS and
-  it becomes the queue in the apps. Play anything else and the apps show
-  their queue paused; press play there to bring it back.
+  it becomes the queue in the apps. Play anything else, like radio or your
+  own files, and the player steps back, as a receiver switched to another
+  input does: the apps keep the queue and play it on the phone or computer
+  from where LMS left it. Pick the player in an app to bring it back.
 
 ## Install
 

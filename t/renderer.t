@@ -102,7 +102,14 @@ sub execute {
 		elsif ($op eq 'play')      { @$pl = ($c[2]); $self->{index} = 0; $self->{mode} = 'play'; $self->{time} = 0 }
 		elsif ($op eq 'index')     { $self->{index} = $c[2]; $self->{mode} = 'play'; $self->{time} = 0 }
 		elsif ($op eq 'delete')    { splice @$pl, $c[2], 1; $self->{index}-- if $c[2] < $self->{index} }
-		elsif ($op eq 'move')      { my ($t) = splice @$pl, $c[2], 1; splice @$pl, $c[3], 0, $t }
+		elsif ($op eq 'move') {
+			my ($from, $to) = @c[2, 3];
+			my ($t) = splice @$pl, $from, 1;
+			splice @$pl, $to, 0, $t;
+			# the playing track stays the playing one
+			my $i = $self->{index};
+			$self->{index} = $from == $i ? $to : $from < $i && $to >= $i ? $i - 1 : $from > $i && $to <= $i ? $i + 1 : $i;
+		}
 	}
 	elsif ($c[0] eq 'pause') { $self->{mode} = $c[1] ? 'pause' : 'play' if $self->{mode} ne 'stop' }
 	elsif ($c[0] eq 'play')  { $self->{mode} = 'play' }
@@ -118,6 +125,13 @@ sub playInLms {
 	$self->{mode} = 'play';
 	$self->{time} = 0;
 	$self->{updated}++;
+}
+
+# ... or only puts in the playlist
+sub loadInLms {
+	my ($self, @urls) = @_;
+	$self->playInLms(@urls);
+	$self->{mode} = 'stop';
 }
 
 sub url { $_[0]->{playlist}->[ $_[0]->{index} ] }
@@ -199,6 +213,21 @@ sub sentOfType {
 	return grep { $_->{message_type} == $type } @{ $t->{sent} };
 }
 
+# The player stepped back: told the apps where the queue stopped, then made
+# no device the active one, so each app plays on itself from there.
+sub steppedBack {
+	my ($t, $name) = @_;
+
+	my ($leave) = map { $_->{ctrl_srvr_set_active_renderer} } sentOfType($t, MSG_SET_ACTIVE_RENDERER());
+	is_deeply($leave, { renderer_id => -1 }, "$name: no device is the active one any more");
+
+	my $state = reported($t);
+	is($state->{playing_state}, PLAYING_STOPPED(), "$name: the queue is reported stopped");
+	is($state->{current_queue_item_id}, 1, "$name: at the track it played");
+	is($state->{current_position}->{value}, 45_000, "$name: where it was");
+	ok(!$t->{renderer}->{active}, "$name: the player no longer plays for the apps");
+}
+
 subtest 'the app plays on the player' => sub {
 	my $t = setup();
 	is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, 'LMS holds the queue');
@@ -206,101 +235,78 @@ subtest 'the app plays on the player' => sub {
 
 	later($t);
 	is_deeply([ sentOfType($t, MSG_QUEUE_LOAD_TRACKS()) ], [], 'our own changes are not sent back as a new queue');
-	is_deeply($t->{player}->{commands}, [], 'nor do they make us step aside');
+	is_deeply([ sentOfType($t, MSG_SET_ACTIVE_RENDERER()) ], [], 'nor do they make the player step back');
+	is_deeply($t->{player}->{commands}, [], 'nor do they change LMS');
 };
 
-subtest 'LMS plays something else: the app shows the queue paused' => sub {
+subtest 'LMS plays something else: the player steps back' => sub {
 	my $t = setup();
 	$t->{player}->playInLms(@LOCAL);
 	later($t);
 
-	my $state = reported($t);
-	is($state->{playing_state}, PLAYING_PAUSED(), 'paused');
-	is($state->{current_queue_item_id}, 1, 'at the track it played');
-	is($state->{current_position}->{value}, 45_000, 'where it was');
+	steppedBack($t, 'local tracks');
 	is($t->{player}->url, $LOCAL[0], 'LMS plays on');
+	is_deeply($t->{player}->{commands}, [], 'untouched');
 };
 
-subtest 'play in the app brings the queue back (issue #1)' => sub {
-	for my $play (
-		[ 'just play', { playing_state => PLAYING_PLAYING() } ],
-		[ 'play with the track', { playing_state => PLAYING_PLAYING(), current_track => $ALBUM[1], next_track => $ALBUM[2] } ],
-	) {
-		my ($name, $body) = @$play;
-		my $t = setup();
-		$t->{player}->playInLms(@LOCAL);
-		later($t);
-
-		app($t, MSG_SET_STATE(), { %$body, queue_version => $VERSION });
-
-		is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, "$name: LMS holds the queue again");
-		is($t->{player}->url, $ALBUM_URLS[1], "$name: at the track it played");
-		is($t->{player}->{time}, 45, "$name: where it was");
-		is($t->{player}->{mode}, 'play', "$name: playing");
-		is(reported($t)->{playing_state}, PLAYING_PLAYING(), "$name: the app is told");
-
-		later($t);
-		is($t->{player}->url, $ALBUM_URLS[1], "$name: and that is not taken for another change in LMS");
-	}
-};
-
-subtest 'picking a track in the app brings the queue back at that track' => sub {
+subtest 'the cloud then tells the player it is no longer active: LMS plays on' => sub {
 	my $t = setup();
 	$t->{player}->playInLms(@LOCAL);
 	later($t);
 
-	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING(), current_track => $ALBUM[2], queue_version => $VERSION });
+	app($t, MSG_SET_ACTIVE(), {});
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => -1 });
 
-	is($t->{player}->url, $ALBUM_URLS[2], 'the picked track');
-	is($t->{player}->{time}, 0, 'from its start');
-	is($t->{player}->{mode}, 'play', 'playing');
+	is($t->{player}->{mode}, 'play', 'still playing');
+	is_deeply($t->{player}->{commands}, [], 'untouched');
 };
 
-subtest 'pause, stop and seek in the app leave LMS alone' => sub {
+subtest 'after stepping back, the apps\' commands are not the player\'s' => sub {
 	my $t = setup();
 	$t->{player}->playInLms(@LOCAL);
 	later($t);
-	$t->{player}->{commands} = [];
 
-	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED() });
-	app($t, MSG_SET_STATE(), { playing_state => PLAYING_STOPPED() });
-	app($t, MSG_SET_STATE(), { current_position => 10_000 });
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING(), current_track => $ALBUM[1], queue_version => $VERSION });
 
 	is_deeply($t->{player}->{commands}, [], 'no LMS commands');
 	is($t->{player}->url, $LOCAL[0], 'LMS plays on');
-	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'the app still shows the queue paused');
 };
 
-subtest 'switching the app to another device leaves what LMS plays instead' => sub {
+subtest 'after stepping back, Qobuz tracks in LMS stay in LMS' => sub {
+	my $t = setup();
+	$t->{player}->playInLms(@LOCAL);
+	later($t);
+	$t->{sent} = [];
+	$t->{player}->playInLms(@OTHER);
+	later($t);
+
+	is_deeply([ sentOfType($t, MSG_QUEUE_LOAD_TRACKS()) ], [], 'nothing is sent to the apps');
+};
+
+subtest 'picking the player in an app again brings the queue back' => sub {
 	my $t = setup();
 	$t->{player}->playInLms(@LOCAL);
 	later($t);
 
-	app($t, MSG_SET_ACTIVE(), { active => 0 });
+	# in the order the cloud sends them
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING(), current_position => 45_000,
+	                            current_track => $ALBUM[1], next_track => $ALBUM[2], queue_version => $VERSION });
+	app($t, MSG_QUEUE_STATE(), { queue_version => $VERSION, tracks => \@ALBUM });
 
-	is($t->{player}->{mode}, 'play', 'still playing');
+	is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, 'LMS holds the queue again');
+	is($t->{player}->url, $ALBUM_URLS[1], 'at the track it played');
+	is($t->{player}->{time}, 45, 'where it was');
+	is($t->{player}->{mode}, 'play', 'playing');
+
+	later($t);
+	is(reported($t)->{playing_state}, PLAYING_PLAYING(), 'the app is told');
 };
 
 subtest 'switching away while the queue plays pauses it, as before' => sub {
 	my $t = setup();
 	app($t, MSG_SET_ACTIVE(), { active => 0 });
 	is($t->{player}->{mode}, 'pause', 'paused');
-};
-
-subtest 'loading new tracks in the app takes the player back' => sub {
-	my $t = setup();
-	$t->{player}->playInLms(@LOCAL);
-	later($t);
-
-	my @new = map { { queue_item_id => $_ - 1, track_id => 3000 + $_ } } 1 .. 2;
-	$t->{renderer}->{urls}->{ $_->{track_id} } = "qobuz://$_->{track_id}.flac" for @new;
-
-	app($t, MSG_QUEUE_TRACKS_LOADED(), { queue_version => $VERSION, tracks => \@new, queue_position => 1, action_uuid => 'theirs' });
-	app($t, MSG_QUEUE_STATE(), { queue_version => $VERSION, tracks => \@new });
-
-	is_deeply($t->{player}->{playlist}, [ 'qobuz://3001.flac', 'qobuz://3002.flac' ], 'LMS holds the new queue');
-	is($t->{player}->url, 'qobuz://3002.flac', 'at the track it was loaded at');
-	is($t->{player}->{mode}, 'play', 'playing');
 };
 
 subtest 'other Qobuz tracks in LMS become the app\'s queue' => sub {
@@ -313,6 +319,7 @@ subtest 'other Qobuz tracks in LMS become the app\'s queue' => sub {
 	ok($load, 'the playlist is sent to the apps');
 	is_deeply($load->{track_ids}, [ 2001, 2002, 2003 ], 'its tracks');
 	is($load->{queue_position}, 1, 'at the track LMS plays');
+	is_deeply([ sentOfType($t, MSG_SET_ACTIVE_RENDERER()) ], [], 'the player stays the active one');
 
 	# the cloud loads it, for every app and for us
 	my @queue = map { { queue_item_id => $_ + 10, track_id => 2001 + $_ } } 0 .. 2;
@@ -335,24 +342,73 @@ subtest 'other Qobuz tracks in LMS become the app\'s queue' => sub {
 	is_deeply($t->{player}->{playlist}, \@OTHER, 'from the same playlist');
 };
 
-subtest 'from something else back to Qobuz tracks, the app follows again' => sub {
+# Something else in LMS that doesn't play yet: the apps show the queue
+# paused, and the player steps back only once LMS plays it.
+
+subtest 'something else in LMS, not playing yet: the app shows the queue paused' => sub {
 	my $t = setup();
-	$t->{player}->playInLms(@LOCAL);
+	$t->{player}->loadInLms(@LOCAL);
+	later($t);
+
+	my $state = reported($t);
+	is($state->{playing_state}, PLAYING_PAUSED(), 'paused');
+	is($state->{current_queue_item_id}, 1, 'at the track it played');
+	is($state->{current_position}->{value}, 45_000, 'where it was');
+	is_deeply([ sentOfType($t, MSG_SET_ACTIVE_RENDERER()) ], [], 'the player stays the active one');
+
+	$t->{player}->{mode} = 'play';
+	later($t);
+	steppedBack($t, 'once LMS plays it');
+};
+
+subtest 'an emptied playlist that gets Qobuz tracks: the app follows' => sub {
+	my $t = setup();
+	$t->{player}->loadInLms();
 	later($t);
 	$t->{player}->playInLms(@OTHER);
 	later($t);
 
 	my ($load) = map { $_->{ctrl_srvr_queue_load_tracks} } sentOfType($t, MSG_QUEUE_LOAD_TRACKS());
 	is_deeply($load && $load->{track_ids}, [ 2001, 2002, 2003 ], 'the Qobuz tracks are sent to the apps');
+	is_deeply([ sentOfType($t, MSG_SET_ACTIVE_RENDERER()) ], [], 'the player stays the active one');
 };
 
-subtest 'a playlist with other tracks among the Qobuz ones is something else' => sub {
+subtest 'play in the app before LMS plays the other tracks brings the queue back (issue #1)' => sub {
+	for my $play (
+		[ 'just play', { playing_state => PLAYING_PLAYING() } ],
+		[ 'play with the track', { playing_state => PLAYING_PLAYING(), current_track => $ALBUM[1], next_track => $ALBUM[2] } ],
+	) {
+		my ($name, $body) = @$play;
+		my $t = setup();
+		$t->{player}->loadInLms(@LOCAL);
+		later($t);
+
+		app($t, MSG_SET_STATE(), { %$body, queue_version => $VERSION });
+
+		is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, "$name: LMS holds the queue again");
+		is($t->{player}->url, $ALBUM_URLS[1], "$name: at the track it played");
+		is($t->{player}->{time}, 45, "$name: where it was");
+		is($t->{player}->{mode}, 'play', "$name: playing");
+		is(reported($t)->{playing_state}, PLAYING_PLAYING(), "$name: the app is told");
+
+		later($t);
+		is($t->{player}->url, $ALBUM_URLS[1], "$name: and that is not taken for another change in LMS");
+	}
+};
+
+subtest 'a playlist with other tracks among the Qobuz ones: the player steps back once LMS plays them' => sub {
 	my $t = setup();
 	$t->{player}->playInLms($OTHER[0], $LOCAL[0]);
 	later($t);
 
 	is_deeply([ sentOfType($t, MSG_QUEUE_LOAD_TRACKS()) ], [], 'nothing is sent to the apps');
 	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'the app shows the queue paused');
+	is_deeply([ sentOfType($t, MSG_SET_ACTIVE_RENDERER()) ], [], 'while LMS plays a Qobuz track');
+
+	$t->{player}->{index} = 1;
+	later($t);
+	is_deeply([ map { $_->{ctrl_srvr_set_active_renderer} } sentOfType($t, MSG_SET_ACTIVE_RENDERER()) ],
+		[ { renderer_id => -1 } ], 'it steps back at the other track');
 };
 
 done_testing;

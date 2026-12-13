@@ -41,6 +41,7 @@ use constant {
 	MSG_SET_SHUFFLE_MODE              => 46,
 	MSG_MUTE_VOLUME                   => 47,
 	MSG_JOIN_SESSION                  => 61,
+	MSG_SET_ACTIVE_RENDERER           => 63,
 	MSG_QUEUE_LOAD_TRACKS             => 66,
 	MSG_ASK_FOR_QUEUE_STATE           => 76,
 	MSG_SESSION_STATE                 => 81,
@@ -94,6 +95,7 @@ my %MESSAGE_FIELDS = (
 	46 => ['srvr_rndr_set_shuffle_mode', 'BoolValue'],
 	47 => ['srvr_rndr_mute_volume', 'BoolValue'],
 	61 => ['ctrl_srvr_join_session', 'CtrlSrvrJoinSession'],
+	63 => ['ctrl_srvr_set_active_renderer', 'CtrlSrvrSetActiveRenderer'],
 	66 => ['ctrl_srvr_queue_load_tracks', 'CtrlSrvrQueueLoadTracks'],
 	76 => ['ctrl_srvr_ask_for_queue_state', 'CtrlSrvrAskForQueueState'],
 	81 => ['srvr_ctrl_session_state', 'SrvrCtrlSessionState'],
@@ -157,6 +159,7 @@ my $codec = Plugins::QobuzConnect::Protobuf->new({
 	},
 
 	CtrlSrvrJoinSession      => { 1 => ['session_uuid', 'bytes'], 2 => ['device_info', 'DeviceInfo'] },
+	CtrlSrvrSetActiveRenderer => { 1 => ['renderer_id', 'int32'] },
 	CtrlSrvrAskForQueueState => { 1 => ['queue_version_ref', 'QueueVersion'], 2 => ['action_uuid', 'bytes'] },
 	CtrlSrvrQueueLoadTracks  => {
 		1  => ['queue_version_ref', 'QueueVersion'],

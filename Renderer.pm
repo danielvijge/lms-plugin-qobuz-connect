@@ -7,9 +7,12 @@ package Plugins::QobuzConnect::Renderer;
 # LMS commands, and we report whichever queue item LMS is playing.
 #
 # LMS has controls of its own. When they put other Qobuz tracks into the
-# playlist, those become the Connect queue, and the apps follow. Anything
-# else in it, and the apps show the queue paused where LMS left it; playing
-# in an app, or loading something there, brings the queue back.
+# playlist, those become the Connect queue, and the apps follow. Once LMS
+# plays anything else, the player steps back, as a receiver switched to
+# another source does: the apps get the queue where LMS left it and play it
+# on themselves, until someone picks the player again. Until that something
+# else plays, the apps show the queue paused; playing in an app, or loading
+# something there, brings the queue back.
 
 use strict;
 
@@ -429,16 +432,22 @@ sub yield {
 
 	main::INFOLOG && $log->is_info && $log->info($self->_name . ': another account took over');
 
-	$self->_report(MSG_RNDR_STATE_UPDATED, { state => {
+	$self->_report(MSG_RNDR_STATE_UPDATED, { state => $self->_stoppedState(0) });
+	$self->_deactivate;
+}
+
+sub _stoppedState {
+	my ($self, $position) = @_;
+
+	return {
 		playing_state    => PLAYING_STOPPED,
 		buffer_state     => BUFFER_OK,
-		current_position => { timestamp => M->nowMs, value => 0 },
-		duration         => 0,
+		current_position => { timestamp => M->nowMs, value => $position || 0 },
+		duration         => $position ? $self->{duration} || 0 : 0,
 		queue_version    => $self->{queueVersion},
 		current_queue_item_id => $self->{current} ? $self->{current}->{queue_item_id} : -1,
 		next_queue_item_id    => -1,
-	} });
-	$self->_deactivate;
+	};
 }
 
 sub _deactivate {
@@ -760,6 +769,7 @@ sub _poll {
 	return unless $self->{active};
 
 	if (!$self->{busy}) {
+		return $self->_stepBack if $self->_playsSomethingElse;
 		$self->_checkPlaylist;
 		$self->_reportState(0);
 	}
@@ -844,9 +854,35 @@ sub _follow {
 	}
 }
 
+# LMS plays something other than Qobuz: radio, local files, another
+# service. Our own loads don't count, LMS may still play the old track.
+sub _playsSomethingElse {
+	my ($self) = @_;
+
+	my $status = $self->_status;
+	return 0 if $status->{playing} != PLAYING_PLAYING || defined $status->{trackId};
+	return 0 if $self->{touchedAt} && Time::HiRes::time() - $self->{touchedAt} < LOAD_GRACE;
+	return 1;
+}
+
+# Like a receiver switched to another source: the apps get the queue as it
+# stopped, and with no device active, each plays it on itself from there.
+# We let go before the cloud tells us we are no longer active, which would
+# pause LMS. Only picking the player in an app brings it back.
+sub _stepBack {
+	my ($self) = @_;
+
+	main::INFOLOG && $log->is_info && $log->info($self->_name . ': LMS plays something else, the apps take the queue');
+
+	$self->_report(MSG_RNDR_STATE_UPDATED, { state => $self->_stoppedState($self->{position}) });
+	$self->_deactivate;
+	$self->_report(MSG_SET_ACTIVE_RENDERER, { renderer_id => -1 });
+}
+
 # Notices when the LMS playlist changed other than through us, e.g. in the
 # LMS web UI. A playlist of Qobuz tracks becomes the Connect queue, so the
-# apps keep showing what plays; with anything else in it, we step aside.
+# apps keep showing what plays; with anything else in it, we step aside
+# until LMS plays it, see _stepBack.
 sub _checkPlaylist {
 	my ($self) = @_;
 
@@ -873,13 +909,13 @@ sub _checkPlaylist {
 	$self->_detach;
 }
 
-# LMS plays something that can't be a Connect queue: the apps show the queue
+# LMS holds something that can't be a Connect queue: the apps show the queue
 # paused where it was. See _retake for what brings it back.
 sub _detach {
 	my ($self) = @_;
 
 	if (!$self->{detached}) {
-		main::INFOLOG && $log->is_info && $log->info($self->_name . ': LMS plays something else, the apps pause');
+		main::INFOLOG && $log->is_info && $log->info($self->_name . ': LMS holds something else, the apps pause');
 	}
 
 	$self->{detached} = 1;
