@@ -51,11 +51,19 @@ them at startup.
 
 ## Releasing
 
-Bump the version in `install.xml`, commit, and push a tag named after it
-(`git tag 0.2.0 && git push origin 0.2.0`). The *Publish* workflow zips the
-plugin, publishes the zip as a release, and then points `repo/repo.xml` at
-it with the zip's SHA-1, which LMS checks before installing. Running the
-workflow by hand releases the version in `install.xml`. The zip holds the
-committed plugin files only, and the same commit always gives the same zip.
-A version that is released already is refused, so a released zip never
-changes.
+Push a tag named after the version on the commit to release
+(`git tag 0.3.0 && git push origin 0.3.0`), or run the *Publish* workflow
+by hand with that version. The workflow zips the plugin with the version
+set in its `install.xml`, publishes the zip as a release, and then points
+`repo/repo.xml` at it with the zip's SHA-1, which LMS checks before
+installing. It commits that to the default branch together with the new
+version in `install.xml`, so there is nothing to bump beforehand; pull
+afterwards.
+
+The zip holds the committed plugin files only, and the same commit and
+version always give the same zip. A version that is released already is
+refused, so a released zip never changes.
+
+Run by hand without a version, the workflow makes a test build instead: a
+pre-release 0.0.1 that the next test build replaces. `repo/repo.xml`
+never points at it, so no LMS installs it.
