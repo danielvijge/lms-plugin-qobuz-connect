@@ -77,6 +77,10 @@ use constant {
 	NETWORK_WIFI => 1,
 };
 
+# The icons the Qobuz apps show next to a device, in the order of their type
+# numbers: SPEAKER is 1.
+my @DEVICE_TYPES = qw(SPEAKER STREAMER TV SOUNDBAR COMPUTER MOBILE CAST HEADPHONES TABLET);
+
 # every constant below, for the modules that use them
 our @EXPORT = grep { /^(?:MSG|PLAYING|BUFFER|LOOP|QUALITY|DEVICE|VOLUME|NETWORK|FRAME)_/ } keys %Plugins::QobuzConnect::Messages::;
 
@@ -325,6 +329,17 @@ sub message {
 
 sub nowMs {
 	return int(Time::HiRes::time() * 1000);
+}
+
+sub deviceTypes {
+	return @DEVICE_TYPES;
+}
+
+# The type number of an icon; a speaker for an unknown one
+sub deviceType {
+	my ($class, $name) = @_;
+	my ($index) = grep { $DEVICE_TYPES[$_] eq ($name // '') } 0 .. $#DEVICE_TYPES;
+	return defined $index ? $index + 1 : DEVICE_SPEAKER;
 }
 
 1;

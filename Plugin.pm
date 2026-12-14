@@ -51,6 +51,13 @@ sub postinitPlugin {
 
 	$prefs->setChange(sub { sync($_[2]) }, 'enabled');
 
+	# The apps only see a new icon when the player joins again.
+	$prefs->setChange(sub {
+		my $client = $_[2];
+		_stop($client, $_) for keys %{ $renderers{ $client->id } || {} };
+		sync($client);
+	}, 'deviceType');
+
 	# Accounts come and go, or sign in again: connect the new ones, drop the
 	# removed ones, and give those Qobuz refused another try. The others
 	# keep their connection.
@@ -78,6 +85,12 @@ sub shutdownPlugin {
 sub isEnabled {
 	my ($client) = @_;
 	return $prefs->client($client)->get('enabled') // 1;
+}
+
+# The icon the apps show next to the player: a speaker unless picked otherwise.
+sub deviceType {
+	my ($client) = @_;
+	return $prefs->client($client)->get('deviceType') || 'SPEAKER';
 }
 
 # Starts or stops the player's Qobuz Connect devices, one per account, to
