@@ -60,9 +60,15 @@ package Slim::Utils::Prefs;
 sub import { no strict 'refs'; *{ caller() . '::preferences' } = sub { bless {}, 'FakePrefs' }; }
 
 package FakePrefs;
-our ($deviceType, $whenBothPlay);
+our ($deviceType, $digitalVolumeControl, $whenBothPlay);
 sub client { $_[0] }
-sub get    { $_[1] eq 'volume' ? 50 : $_[1] eq 'deviceType' ? $deviceType : $_[1] eq 'whenBothPlay' ? $whenBothPlay : 0 }
+sub get    {
+	$_[1] eq 'volume'                 ? 50
+	: $_[1] eq 'deviceType'           ? $deviceType
+	: $_[1] eq 'digitalVolumeControl' ? $digitalVolumeControl
+	: $_[1] eq 'whenBothPlay'         ? $whenBothPlay
+	: 0
+}
 
 package Slim::Utils::Timers;
 sub setTimer   { }
@@ -799,6 +805,17 @@ subtest 'the apps show the icon picked in the settings' => sub {
 
 	local $FakePrefs::deviceType = 'GRAMOPHONE';
 	is($t->{renderer}->_deviceInfo->{type}, 1, 'a speaker for an unknown icon');
+};
+
+subtest 'volume cannot be changed if player volume is fixed' => sub {
+	my $t = joined();
+	is($t->{renderer}->_deviceInfo->{capabilities}->{volume_remote_control}, 2, 'by default the volume can be changed');
+
+	local $FakePrefs::digitalVolumeControl = '0';
+	is($t->{renderer}->_deviceInfo->{capabilities}->{volume_remote_control}, 1, 'when volume is fixed, it cannot be changed via the Qobuz app');
+
+	local $FakePrefs::digitalVolumeControl = '1';
+	is($t->{renderer}->_deviceInfo->{capabilities}->{volume_remote_control}, 2, 'if the player volume can be changed, it can also be changed via the Qobuz app');
 };
 
 done_testing;

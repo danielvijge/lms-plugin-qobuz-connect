@@ -1390,7 +1390,9 @@ sub _deviceInfo {
 		capabilities  => {
 			min_audio_quality     => QUALITY_MP3,
 			max_audio_quality     => QUALITY_HIRES_LEVEL3,
-			volume_remote_control => VOLUME_REMOTE_CONTROL_ALLOWED,
+			# with a fixed volume, the apps show no slider that does nothing
+			volume_remote_control => $serverPrefs->client($client)->get('digitalVolumeControl') // 1
+				? VOLUME_REMOTE_CONTROL_ALLOWED : VOLUME_REMOTE_CONTROL_NOT_ALLOWED,
 		},
 		software_version => $self->{version},
 	};
