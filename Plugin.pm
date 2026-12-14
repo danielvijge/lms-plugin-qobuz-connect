@@ -58,6 +58,13 @@ sub postinitPlugin {
 		sync($client);
 	}, 'deviceType');
 
+	# Reload when the volume control for a player changes
+	preferences('server')->setChange(sub {
+		my $client = $_[2];
+		_stop($client, $_) for keys %{ $renderers{ $client->id } || {} };
+		sync($client);
+	}, 'digitalVolumeControl');
+
 	# Accounts come and go, or sign in again: connect the new ones, drop the
 	# removed ones, and give those Qobuz refused another try. The others
 	# keep their connection.
