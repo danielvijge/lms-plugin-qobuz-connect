@@ -618,6 +618,22 @@ subtest 'picked while LMS plays the queue: it plays on, where it is' => sub {
 	is($player->{mode}, 'pause', 'later on, a pause in the app pauses');
 };
 
+# LMS holds only the tracks it can play.
+subtest 'picked while LMS plays the queue without a track it can\'t play: it is the queue' => sub {
+	my $t = joined();
+	my $player = $t->{player};
+	$t->{renderer}->{urls}->{ $ALBUM[1]->{track_id} } = '';
+	$player->playInLms(@ALBUM_URLS[0, 2]);
+	$player->{index} = 1;
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+
+	ok(!sentOfType($t, MSG_QUEUE_LOAD_TRACKS()), 'the queue stays');
+	is_deeply($player->{playlist}, [ @ALBUM_URLS[0, 2] ], 'LMS untouched');
+	later($t);
+	is(reported($t)->{current_queue_item_id}, 2, 'the app is told the track LMS plays');
+};
+
 # The cloud doesn't always send its old state with the pick.
 subtest 'picked while LMS plays the queue, then paused in the app at once: it pauses' => sub {
 	my $t = joined();

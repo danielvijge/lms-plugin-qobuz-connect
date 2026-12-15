@@ -490,7 +490,8 @@ sub _activate {
 # Picked while LMS plays: what it plays becomes the apps' queue, at the
 # track LMS plays, as when someone changes the playlist in LMS, see
 # _checkPlaylist. Is it the queue already (e.g. after the player joined
-# again), the apps are just told where LMS is. Not Qobuz tracks: the apps
+# again), maybe without tracks LMS can't play, the apps are just told
+# where LMS is. Not Qobuz tracks: the apps
 # get the queue paused where it was, see _detach, and play in an app
 # brings it back, see _retake.
 sub _keepPlaying {
@@ -502,8 +503,11 @@ sub _keepPlaying {
 	main::INFOLOG && $log->is_info && $log->info($self->_name . ': picked while LMS plays, LMS plays on');
 
 	# The state the cloud sends along is where the queue was before: what
-	# LMS plays wins, see _command.
-	$self->{keeping} = Time::HiRes::time();
+	# LMS plays wins, see _command. It comes once we are done here.
+	my $done = sub {
+		$self->{keeping} = Time::HiRes::time();
+		$cb->();
+	};
 
 	if (grep { !$_ } @ids) {
 		if ($handover) {
@@ -515,17 +519,22 @@ sub _keepPlaying {
 		$self->_detach;
 		# what LMS played when picked: no reason to step back, see _poll
 		$self->{kept} = 1;
-		return $cb->();
+		return $done->();
 	}
 
-	if (join(',', map { $_->{track_id} } @{ $self->{order} }) eq join(',', @ids)) {
-		$self->{urls}->{ $ids[$_] } = Slim::Player::Playlist::url($client, $_) for 0 .. $#ids;
-		$self->{mirrored} = $self->{order};
-		return $cb->();
-	}
+	# which tracks of the queue LMS can play, as _mirror puts them in LMS
+	$self->_resolve([ map { $_->{track_id} } @{ $self->{order} } ], sub {
+		my @held = grep { $self->{urls}->{ $_->{track_id} } } @{ $self->{order} };
 
-	$self->_pushPlaylist(\@ids);
-	$cb->();
+		if (@held && join(',', map { $_->{track_id} } @held) eq join(',', @ids)) {
+			$self->{urls}->{ $ids[$_] } = Slim::Player::Playlist::url($client, $_) for 0 .. $#ids;
+			$self->{mirrored} = \@held;
+			return $done->();
+		}
+
+		$self->_pushPlaylist(\@ids);
+		$done->();
+	});
 }
 
 # Where the device we take over from was, if it played or was paused: its
