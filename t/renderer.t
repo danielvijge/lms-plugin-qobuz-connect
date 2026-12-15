@@ -510,12 +510,41 @@ subtest 'switched away and picked again while the other device plays: it continu
 	is(reported($t)->{current_position}->{value}, 48_000, 'the app is told where, even before the stream opens');
 };
 
-subtest 'picked while another device is paused: it waits for the cloud' => sub {
+# The web player, paused, then the player picked: the cloud says nothing
+# more, and the apps showed the queue from its start.
+subtest 'picked while another device is paused, the cloud says nothing: it waits there, paused' => sub {
+	my $t = joined();
+	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
+	$now += 3;
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+
+	is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, 'LMS holds the queue');
+	is($t->{player}->url, $ALBUM_URLS[1], 'at the track the device was paused at');
+	is($t->{player}->{time}, 20, 'where it was paused, not later');
+	isnt($t->{player}->{mode}, 'play', 'not playing');
+
+	later($t);
+	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'the app is told: paused');
+	is(reported($t)->{current_queue_item_id}, 1, 'at that track');
+	is(reported($t)->{current_position}->{value}, 20_000, 'and position');
+
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING() });
+	is($t->{player}->url, $ALBUM_URLS[1], 'play in the app: that track');
+	is($t->{player}->{mode}, 'play', 'plays');
+};
+
+subtest 'picked while another device is paused, the cloud says where: that wins' => sub {
 	my $t = joined();
 	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
 
 	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED(), current_position => 5_000,
+	                            current_track => $ALBUM[2], queue_version => $VERSION });
 
+	is($t->{player}->url, $ALBUM_URLS[2], 'its track');
+	is($t->{player}->{time}, 5, 'its position');
 	isnt($t->{player}->{mode}, 'play', 'not playing');
 };
 

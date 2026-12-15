@@ -450,9 +450,9 @@ sub _activate {
 		network_type      => NETWORK_WIFI,
 	});
 
-	# Picked while another device plays: the cloud may not say where it was,
-	# or only the track, paused, without a position. The player plays on
-	# from where that device was, see _handover.
+	# Picked while another device plays or is paused: the cloud may not say
+	# where it was, or only the track, paused, without a position. The
+	# player goes on from where that device was, see _handover.
 	my $handover = delete $self->{handover};
 	$self->{takingOver} = $handover && { %$handover, pickedAt => Time::HiRes::time() };
 
@@ -467,8 +467,10 @@ sub _activate {
 	});
 }
 
-# Where the device we take over from was, if it played: its last state, as
-# the cloud passes it on to controllers.
+# Where the device we take over from was, if it played or was paused: its
+# last state, as the cloud passes it on to controllers. Paused, the cloud
+# says nothing more (seen with the web player), and the apps would show
+# the queue from its start.
 sub _handover {
 	my ($self) = @_;
 
@@ -477,9 +479,11 @@ sub _handover {
 
 	my $last = ($self->{playback} || {})->{$id} or return;
 	my $state = $last->{state};
-	return unless ($state->{playing_state} || 0) == PLAYING_PLAYING;
+	my $playing = $state->{playing_state} || 0;
+	return unless $playing == PLAYING_PLAYING || $playing == PLAYING_PAUSED;
 
 	return {
+		playing  => $playing,
 		item     => $state->{current_queue_item_id} // 0,
 		position => ($state->{current_position} || {})->{value} || 0,
 		at       => $last->{at},
@@ -489,11 +493,12 @@ sub _handover {
 # where the device would be by now, in ms
 sub _handoverPosition {
 	my ($handover) = @_;
+	return $handover->{position} if $handover->{playing} != PLAYING_PLAYING;
 	return $handover->{position} + int((Time::HiRes::time() - $handover->{at}) * 1000);
 }
 
-# Continues where the other device was, at once; should the cloud say
-# where after all, see _handoverState.
+# Continues where the other device was, at once, playing or paused as it
+# was; should the cloud say where after all, see _handoverState.
 sub _takeOver {
 	my ($self, $handover, $cb) = @_;
 
@@ -501,10 +506,11 @@ sub _takeOver {
 	my ($track) = grep { ($_->{queue_item_id} // 0) == $handover->{item} } @$order;
 	return $cb->() unless $track;
 
-	main::INFOLOG && $log->is_info && $log->info($self->_name . ': continues where the other device played');
+	main::INFOLOG && $log->is_info && $log->info($self->_name . ': continues where the other device '
+		. ($handover->{playing} == PLAYING_PLAYING ? 'played' : 'paused'));
 
 	$self->_applyState({
-		playing_state    => PLAYING_PLAYING,
+		playing_state    => $handover->{playing},
 		current_track    => $track,
 		next_track       => $order->[ _indexOf($order, $track) + 1 ],
 		current_position => _handoverPosition($handover),
@@ -518,6 +524,7 @@ sub _handoverState {
 	my ($self, $state) = @_;
 
 	my $handover = delete $self->{takingOver} or return $state;
+	return $state if $handover->{playing} != PLAYING_PLAYING;
 	my $current = $state->{current_track} or return $state;
 
 	return $state if defined $state->{current_position};
