@@ -509,6 +509,8 @@ sub _keepPlaying {
 		if ($handover) {
 			my ($track) = grep { ($_->{queue_item_id} // 0) == $handover->{item} } @{ $self->{order} };
 			$self->_queuePlace($track, _handoverPosition($handover)) if $track;
+			# without one, the apps show the position as 0:00
+			$self->{duration} = $handover->{duration} if $handover->{duration};
 		}
 		$self->_detach;
 		# what LMS played when picked: no reason to step back, see _poll

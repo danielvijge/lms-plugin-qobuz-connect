@@ -208,7 +208,7 @@ sub playsElsewhere {
 	my ($t, $playing, $item, $ms) = @_;
 	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 13 });
 	app($t, MSG_RENDERER_STATE_UPDATED(), { renderer_id => 13, status => 1, player_state => {
-		playing_state => $playing, current_position => { timestamp => 0, value => $ms },
+		playing_state => $playing, current_position => { timestamp => 0, value => $ms }, duration => 200_000,
 		# proto3 leaves out item 0
 		$item ? (current_queue_item_id => $item) : (),
 	} });
@@ -702,6 +702,20 @@ subtest 'picked while LMS plays something else, its tracks moving on: the player
 	ok($t->{renderer}->{active}, 'still picked');
 	ok(!sentOfType($t, MSG_SET_ACTIVE_RENDERER()), 'no stepping back');
 	is($player->{mode}, 'play', 'LMS plays on');
+};
+
+subtest 'picked while LMS plays something else: the app shows its queue paused where it was' => sub {
+	my $t = joined();
+	$t->{player}->playInLms(@LOCAL);
+	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	later($t);
+
+	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'paused');
+	is(reported($t)->{current_queue_item_id}, 1, 'at the track the device was at');
+	is(reported($t)->{current_position}->{value}, 20_000, 'and position');
+	is(reported($t)->{duration}, 200_000, 'with its duration, or the apps show 0:00');
 };
 
 subtest 'picked while LMS plays something else: it plays on' => sub {
