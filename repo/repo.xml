@@ -1,7 +1,7 @@
 <?xml version='1.0' standalone='yes'?>
 <extensions>
   <details>
-    <title lang="EN">Qobuz Connect plugin repository</title>
+    <title lang="EN">Qobuz Connect plugin repository (github.com/kaste/lms-plugin-qobuz-connect)</title>
   </details>
   <plugins>
     <plugin version="0.3.0" name="QobuzConnect" maxTarget="*" minTarget="8.0">
