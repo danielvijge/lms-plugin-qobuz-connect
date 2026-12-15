@@ -50,4 +50,11 @@
 		[% END %]
 	[% END %]
 
+	[% WRAPPER setting title="PLUGIN_QOBUZ_CONNECT_BOTH_PLAY" desc="" %]
+		<input type="radio" name="whenBothPlay" id="whenBothPlay_lms" value="lms" [% IF whenBothPlay != 'app' %]checked[% END %] [% IF !qobuzUsable %]disabled[% END %] />
+		<label for="whenBothPlay_lms">[% "PLUGIN_QOBUZ_CONNECT_BOTH_PLAY_LMS" | string %]</label><br />
+		<input type="radio" name="whenBothPlay" id="whenBothPlay_app" value="app" [% IF whenBothPlay == 'app' %]checked[% END %] [% IF !qobuzUsable %]disabled[% END %] />
+		<label for="whenBothPlay_app">[% "PLUGIN_QOBUZ_CONNECT_BOTH_PLAY_APP" | string %]</label>
+	[% END %]
+
 [% PROCESS settings/footer.html %]

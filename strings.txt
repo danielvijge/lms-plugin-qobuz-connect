@@ -17,6 +17,18 @@ PLUGIN_QOBUZ_CONNECT_PLAYERS_DESC
 	DE	Diese Player erscheinen in den Qobuz-Apps aller Konten, die im Qobuz-Plugin angemeldet sind, so wählt jeder selbst, wo er hört. Wer einen Player auswählt, spielt darauf mit seinem eigenen Konto, also auch mit seinem eigenen Verlauf und seinen Empfehlungen. Unter Symbol wählst du, was die Apps neben dem Player zeigen.
 	EN	These players show up in the Qobuz apps of every account signed in to the Qobuz plugin, so everyone picks their own speakers. Whoever picks a player plays on it with their own account, so plays go to their own history and recommendations. Under Icon you pick what the apps show next to the player.
 
+PLUGIN_QOBUZ_CONNECT_BOTH_PLAY
+	DE	Wenn du die Qobuz-App mit LMS verbindest und beide schon spielen, wer soll gewinnen?
+	EN	When you connect the Qobuz app with LMS and both are already playing, who should win?
+
+PLUGIN_QOBUZ_CONNECT_BOTH_PLAY_LMS
+	DE	LMS: spielt weiter, die App zeigt, was läuft (Standard)
+	EN	LMS: it plays on, and the app shows what plays (default)
+
+PLUGIN_QOBUZ_CONNECT_BOTH_PLAY_APP
+	DE	Die App: ihre Musik spielt auf LMS weiter
+	EN	The app: its music moves over to LMS
+
 PLUGIN_QOBUZ_CONNECT_COLUMN_DEVICE
 	DE	Gerät
 	EN	Device

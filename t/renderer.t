@@ -60,9 +60,9 @@ package Slim::Utils::Prefs;
 sub import { no strict 'refs'; *{ caller() . '::preferences' } = sub { bless {}, 'FakePrefs' }; }
 
 package FakePrefs;
-our $deviceType;
+our ($deviceType, $whenBothPlay);
 sub client { $_[0] }
-sub get    { $_[1] eq 'volume' ? 50 : $_[1] eq 'deviceType' ? $deviceType : 0 }
+sub get    { $_[1] eq 'volume' ? 50 : $_[1] eq 'deviceType' ? $deviceType : $_[1] eq 'whenBothPlay' ? $whenBothPlay : 0 }
 
 package Slim::Utils::Timers;
 sub setTimer   { }
@@ -623,6 +623,37 @@ for my $other ([ 'paused', PLAYING_PAUSED() ], [ 'playing too', PLAYING_PLAYING(
 		is($load->{queue_position}, 1, 'at the track LMS plays');
 	};
 }
+
+subtest 'picked while both play, the settings say the app wins: its music moves over' => sub {
+	local $FakePrefs::whenBothPlay = 'app';
+	my $t = joined();
+	my $player = $t->{player};
+	playsElsewhere($t, PLAYING_PLAYING(), 1, 20_000);
+	$player->playInLms(@OTHER);
+	$now += 3;
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+
+	is_deeply($player->{playlist}, \@ALBUM_URLS, 'LMS holds the queue');
+	is($player->url, $ALBUM_URLS[1], 'the track the device played');
+	is($player->{time}, 23, 'where it is by now');
+	is($player->{mode}, 'play', 'playing');
+	ok(!sentOfType($t, MSG_QUEUE_LOAD_TRACKS()), 'the queue stays');
+};
+
+subtest 'the app winning is about a tie: with the app paused, LMS plays on' => sub {
+	local $FakePrefs::whenBothPlay = 'app';
+	my $t = joined();
+	my $player = $t->{player};
+	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
+	$player->playInLms(@OTHER);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+
+	is_deeply($player->{playlist}, \@OTHER, 'LMS keeps its playlist');
+	is($player->{mode}, 'play', 'playing');
+};
 
 subtest 'picked while LMS plays something else: it plays on' => sub {
 	my $t = joined();

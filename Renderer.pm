@@ -465,10 +465,14 @@ sub _activate {
 	};
 
 	# Being picked doesn't change what we hear: while LMS plays, it plays
-	# on, also when another device plays too (the player is the speaker
-	# in the room); see _keepPlaying.
+	# on, see _keepPlaying. Another device playing too is a tie: LMS wins
+	# (the player is the speaker in the room) unless the settings say the
+	# app does.
 	my $handover = delete $self->{handover};
-	return $self->_keepPlaying($handover, $finish) if $self->_status->{playing} == PLAYING_PLAYING;
+	my $appPlays = $handover && $handover->{playing} == PLAYING_PLAYING;
+	if ($self->_status->{playing} == PLAYING_PLAYING && !($appPlays && _appWinsWhenBothPlay())) {
+		return $self->_keepPlaying($handover, $finish);
+	}
 
 	# Otherwise the queue comes over, where another device plays or is
 	# paused, and as it was there: the cloud may not say where, or only
@@ -479,6 +483,10 @@ sub _activate {
 		return $self->_takeOver($handover, $finish) if $handover && !$self->{current};
 		$finish->();
 	});
+}
+
+sub _appWinsWhenBothPlay {
+	return ($prefs->get('whenBothPlay') || '') eq 'app';
 }
 
 # Picked while LMS plays: what it plays becomes the apps' queue, at the
