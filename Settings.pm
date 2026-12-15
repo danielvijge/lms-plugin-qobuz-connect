@@ -26,6 +26,8 @@ sub handler {
 	# The switches are disabled, so not sent, while Qobuz is unusable:
 	# saving then would switch every player off.
 	if ($params->{saveSettings} && $usable) {
+		$prefs->set('whenBothPlay', ($params->{whenBothPlay} // '') eq 'app' ? 'app' : 'lms');
+
 		for my $player (@players) {
 			$prefs->client($player)->set('enabled', $params->{ 'enabled_' . $player->id } ? 1 : 0);
 
@@ -39,6 +41,7 @@ sub handler {
 	}
 
 	$params->{qobuzUsable} = $usable;
+	$params->{whenBothPlay} = $prefs->get('whenBothPlay');
 	$params->{players} = [ map { {
 		id      => $_->id,
 		name    => $_->name,
