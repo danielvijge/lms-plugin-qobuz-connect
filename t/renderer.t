@@ -546,6 +546,7 @@ subtest 'picked while another device is paused, the cloud says nothing: it waits
 	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'the app is told: paused');
 	is(reported($t)->{current_queue_item_id}, 1, 'at that track');
 	is(reported($t)->{current_position}->{value}, 20_000, 'where it was paused, not later');
+	is(reported($t)->{duration}, 240_000, 'with its duration, or the apps show 0:00');
 
 	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING() });
 	is($t->{player}->url, $ALBUM_URLS[1], 'play in the app: that track');

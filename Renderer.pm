@@ -545,6 +545,7 @@ sub _handover {
 		playing  => $playing,
 		item     => $state->{current_queue_item_id} // 0,
 		position => ($state->{current_position} || {})->{value} || 0,
+		duration => $state->{duration} || 0,
 		at       => $last->{at},
 	};
 }
@@ -567,6 +568,9 @@ sub _takeOver {
 
 	main::INFOLOG && $log->is_info && $log->info($self->_name . ': continues where the other device '
 		. ($handover->{playing} == PLAYING_PLAYING ? 'played' : 'paused'));
+
+	# paused, LMS may not know it before it plays, see _reportState
+	$self->{duration} = $handover->{duration} if $handover->{duration};
 
 	$self->_applyState({
 		playing_state    => $handover->{playing},
@@ -1037,6 +1041,8 @@ sub _reportState {
 	if ($cued) {
 		$playing = PLAYING_PAUSED;
 		$self->{position} = $self->{cued};
+		# without one, the apps show the position as 0:00
+		$self->{duration} = int($status->{duration} * 1000) if $status->{duration};
 	}
 	elsif ($ours) {
 		$self->{position} = int($status->{time} * 1000);
