@@ -58,11 +58,10 @@ sub postinitPlugin {
 		sync($client);
 	}, 'deviceType');
 
-	# Reload when the volume control for a player changes
+	# A fixed volume takes the slider away in the apps.
 	preferences('server')->setChange(sub {
 		my $client = $_[2];
-		_stop($client, $_) for keys %{ $renderers{ $client->id } || {} };
-		sync($client);
+		$_->reportDeviceInfo for values %{ $renderers{ $client->id } || {} };
 	}, 'digitalVolumeControl');
 
 	# Accounts come and go, or sign in again: connect the new ones, drop the

@@ -29,6 +29,7 @@ use constant {
 # Qobuz Connect message types
 use constant {
 	MSG_ERROR                         => 1,
+	MSG_RNDR_DEVICE_INFO_UPDATED      => 22,
 	MSG_RNDR_STATE_UPDATED            => 23,
 	MSG_RNDR_VOLUME_CHANGED           => 25,
 	MSG_RNDR_MAX_AUDIO_QUALITY_CHANGED => 28,
@@ -90,6 +91,7 @@ our @EXPORT = grep { /^(?:MSG|PLAYING|BUFFER|LOOP|QUALITY|DEVICE|VOLUME|NETWORK|
 # the type, except for errors (type 1, field 2)
 my %MESSAGE_FIELDS = (
 	1  => ['error', 'Error'],
+	22 => ['rndr_srvr_device_info_updated', 'RndrSrvrDeviceInfoUpdated'],
 	23 => ['rndr_srvr_state_updated', 'RndrSrvrStateUpdated'],
 	25 => ['rndr_srvr_volume_changed', 'RndrSrvrVolumeChanged'],
 	28 => ['rndr_srvr_max_audio_quality_changed', 'RndrSrvrMaxAudioQualityChanged'],
@@ -227,6 +229,7 @@ my $codec = Plugins::QobuzConnect::Protobuf->new({
 	SrvrRndrSetVolume => { 1 => ['volume', 'uint32'], 2 => ['volume_delta', 'int32'] },
 	SrvrRndrSetActive => { 1 => ['active', 'bool'] },
 
+	RndrSrvrDeviceInfoUpdated => { 1 => ['device_info', 'DeviceInfo'] },
 	RndrSrvrStateUpdated => { 1 => ['state', 'QueueRendererState'] },
 	QueueRendererState => {
 		1 => ['playing_state', 'enum'],

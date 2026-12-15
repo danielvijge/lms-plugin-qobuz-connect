@@ -818,4 +818,16 @@ subtest 'volume cannot be changed if player volume is fixed' => sub {
 	is($t->{renderer}->_deviceInfo->{capabilities}->{volume_remote_control}, 2, 'if the player volume can be changed, it can also be changed via the Qobuz app');
 };
 
+subtest 'the apps learn of a fixed volume while they play on the player' => sub {
+	my $t = setup();
+
+	local $FakePrefs::digitalVolumeControl = '0';
+	$t->{renderer}->reportDeviceInfo;
+
+	my ($update) = map { $_->{rndr_srvr_device_info_updated} } sentOfType($t, MSG_RNDR_DEVICE_INFO_UPDATED());
+	is($update->{device_info}->{capabilities}->{volume_remote_control}, 1, 'the volume can no longer be changed');
+	is($t->{renderer}->status, 'active', 'the app still plays on it');
+	is_deeply($t->{player}->{commands}, [], 'nothing changes in LMS');
+};
+
 done_testing;
