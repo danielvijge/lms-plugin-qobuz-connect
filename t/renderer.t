@@ -101,6 +101,8 @@ sub execute {
 		elsif ($op eq 'addtracks') { push @$pl, @{ $c[3] } }
 		elsif ($op eq 'add')       { push @$pl, $c[2] }
 		elsif ($op eq 'play')      { @$pl = ($c[2]); $self->{index} = 0; $self->{mode} = 'play'; $self->{time} = 0 }
+		# as LMS: no play (`noplay`) only from stopped, and then no position
+		elsif ($op eq 'index' && $c[4] && $self->{mode} eq 'stop') { $self->{index} = $c[2]; $self->{time} = 0 }
 		elsif ($op eq 'index')     { $self->{index} = $c[2]; $self->{mode} = 'play'; $self->{time} = $c[5] ? $c[5]->{timeOffset} : 0 }
 		elsif ($op eq 'delete')    { splice @$pl, $c[2], 1; $self->{index}-- if $c[2] < $self->{index} }
 		elsif ($op eq 'move') {
@@ -306,7 +308,9 @@ subtest 'after stepping back, Qobuz tracks in LMS stay in LMS' => sub {
 	is_deeply([ sentOfType($t, MSG_QUEUE_LOAD_TRACKS()) ], [], 'nothing is sent to the apps');
 };
 
-subtest 'picking the player in an app again brings the queue back' => sub {
+# Being picked doesn't change what we hear: LMS plays on, and play in the
+# app brings the queue back.
+subtest 'picking the player in an app again, then play there, brings the queue back' => sub {
 	my $t = setup();
 	$t->{player}->playInLms(@LOCAL);
 	later($t);
@@ -317,7 +321,18 @@ subtest 'picking the player in an app again brings the queue back' => sub {
 	                            current_track => $ALBUM[1], next_track => $ALBUM[2], queue_version => $VERSION });
 	app($t, MSG_QUEUE_STATE(), { queue_version => $VERSION, tracks => \@ALBUM });
 
-	is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, 'LMS holds the queue again');
+	is_deeply($t->{player}->{playlist}, \@LOCAL, 'LMS plays on');
+	is($t->{player}->{mode}, 'play', 'playing');
+
+	later($t);
+	ok($t->{renderer}->{active}, 'the player stays picked');
+	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'the app shows the queue paused');
+	is(reported($t)->{current_queue_item_id}, 1, 'at its track');
+	is(reported($t)->{current_position}->{value}, 45_000, 'and position');
+
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING() });
+
+	is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, 'play in the app: LMS holds the queue again');
 	is($t->{player}->url, $ALBUM_URLS[1], 'at the track it played');
 	is($t->{player}->{time}, 45, 'where it was');
 	is($t->{player}->{mode}, 'play', 'playing');
@@ -469,8 +484,10 @@ subtest 'picked while another device plays, the cloud says where: that wins' => 
 	                            current_track => $ALBUM[2], queue_version => $VERSION });
 
 	is($t->{player}->url, $ALBUM_URLS[2], 'its track');
-	is($t->{player}->{time}, 5, 'its position');
-	is($t->{player}->{mode}, 'pause', 'paused');
+	isnt($t->{player}->{mode}, 'play', 'not playing');
+	later($t);
+	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'the app is told: paused');
+	is(reported($t)->{current_position}->{value}, 5_000, 'at its position');
 };
 
 subtest 'picked while another device plays, the cloud says the track, paused, no position: it plays on' => sub {
@@ -522,17 +539,114 @@ subtest 'picked while another device is paused, the cloud says nothing: it waits
 
 	is_deeply($t->{player}->{playlist}, \@ALBUM_URLS, 'LMS holds the queue');
 	is($t->{player}->url, $ALBUM_URLS[1], 'at the track the device was paused at');
-	is($t->{player}->{time}, 20, 'where it was paused, not later');
-	isnt($t->{player}->{mode}, 'play', 'not playing');
+	is($t->{player}->{mode}, 'stop', 'waiting there, not a sound');
+	ok(!grep({ /^playlist index .* undef$/ || /^pause/ } @{ $t->{player}->{commands} }), 'never started');
 
 	later($t);
 	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'the app is told: paused');
 	is(reported($t)->{current_queue_item_id}, 1, 'at that track');
-	is(reported($t)->{current_position}->{value}, 20_000, 'and position');
+	is(reported($t)->{current_position}->{value}, 20_000, 'where it was paused, not later');
 
 	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING() });
 	is($t->{player}->url, $ALBUM_URLS[1], 'play in the app: that track');
+	is($t->{player}->{time}, 20, 'from where it was paused');
 	is($t->{player}->{mode}, 'play', 'plays');
+};
+
+subtest 'cued, a seek in the app moves where play starts' => sub {
+	my $t = joined();
+	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+
+	app($t, MSG_SET_STATE(), { current_position => 90_000 });
+	is($t->{player}->{mode}, 'stop', 'still waiting');
+	later($t);
+	is(reported($t)->{current_position}->{value}, 90_000, 'the app is told the new position');
+
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING() });
+	is($t->{player}->{time}, 90, 'play starts there');
+};
+
+# Being picked doesn't change what we hear.
+
+# LMS plays the album the apps have as their queue, e.g. after the player
+# joined again: the cloud sends where the queue was before.
+subtest 'picked while LMS plays the queue: it plays on, where it is' => sub {
+	my $t = joined();
+	my $player = $t->{player};
+	$player->playInLms(@ALBUM_URLS);
+	$player->{index} = 2;
+	$player->{time}  = 50;
+	$player->{commands} = [];
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED(), current_position => 72_000,
+	                            current_track => $ALBUM[1], next_track => $ALBUM[2], queue_version => $VERSION });
+
+	is($player->url, $ALBUM_URLS[2], 'the track LMS plays');
+	is($player->{time}, 50, 'where it is');
+	is($player->{mode}, 'play', 'playing');
+	is_deeply($player->{commands}, [], 'LMS untouched');
+	ok(!sentOfType($t, MSG_QUEUE_LOAD_TRACKS()), 'the queue stays');
+
+	later($t);
+	is(reported($t)->{playing_state}, PLAYING_PLAYING(), 'the app is told: playing');
+	is(reported($t)->{current_queue_item_id}, 2, 'that track');
+	is(reported($t)->{current_position}->{value}, 50_000, 'where LMS is');
+
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED() });
+	is($player->{mode}, 'pause', 'later on, a pause in the app pauses');
+};
+
+for my $other ([ 'paused', PLAYING_PAUSED() ], [ 'playing too', PLAYING_PLAYING() ]) {
+	my ($name, $playing) = @$other;
+	subtest "picked while LMS plays other Qobuz tracks, the other device $name: LMS plays on, they become the queue" => sub {
+		my $t = joined();
+		my $player = $t->{player};
+		playsElsewhere($t, $playing, 1, 20_000);
+		$player->playInLms(@OTHER);
+		$player->{index} = 1;
+		$player->{time}  = 12;
+
+		app($t, MSG_SET_ACTIVE(), { active => 1 });
+		app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+
+		is_deeply($player->{playlist}, \@OTHER, 'LMS keeps its playlist');
+		is($player->url, $OTHER[1], 'and track');
+		is($player->{time}, 12, 'and position');
+		is($player->{mode}, 'play', 'playing');
+
+		my ($load) = map { $_->{ctrl_srvr_queue_load_tracks} } sentOfType($t, MSG_QUEUE_LOAD_TRACKS());
+		is_deeply($load->{track_ids}, [ 2001, 2002, 2003 ], 'the apps get it as their queue');
+		is($load->{queue_position}, 1, 'at the track LMS plays');
+	};
+}
+
+subtest 'picked while LMS plays something else: it plays on' => sub {
+	my $t = joined();
+	my $player = $t->{player};
+	$player->playInLms(@LOCAL);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+
+	is_deeply($player->{playlist}, \@LOCAL, 'LMS keeps its playlist');
+	is($player->{mode}, 'play', 'playing');
+};
+
+subtest 'picked while LMS is paused and another device plays: the music comes over' => sub {
+	my $t = joined();
+	my $player = $t->{player};
+	$player->playInLms(@OTHER);
+	$player->{mode} = 'pause';
+	playsElsewhere($t, PLAYING_PLAYING(), 1, 20_000);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+
+	is_deeply($player->{playlist}, \@ALBUM_URLS, 'LMS holds the queue');
+	is($player->url, $ALBUM_URLS[1], 'the track the device played');
+	is($player->{mode}, 'play', 'playing');
 };
 
 subtest 'picked while another device is paused, the cloud says where: that wins' => sub {
@@ -544,8 +658,9 @@ subtest 'picked while another device is paused, the cloud says where: that wins'
 	                            current_track => $ALBUM[2], queue_version => $VERSION });
 
 	is($t->{player}->url, $ALBUM_URLS[2], 'its track');
-	is($t->{player}->{time}, 5, 'its position');
 	isnt($t->{player}->{mode}, 'play', 'not playing');
+	later($t);
+	is(reported($t)->{current_position}->{value}, 5_000, 'the app is told its position');
 };
 
 subtest 'the apps show the icon picked in the settings' => sub {
