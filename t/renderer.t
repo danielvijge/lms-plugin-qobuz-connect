@@ -618,6 +618,19 @@ subtest 'picked while LMS plays the queue: it plays on, where it is' => sub {
 	is($player->{mode}, 'pause', 'later on, a pause in the app pauses');
 };
 
+# The cloud doesn't always send its old state with the pick.
+subtest 'picked while LMS plays the queue, then paused in the app at once: it pauses' => sub {
+	my $t = joined();
+	my $player = $t->{player};
+	$player->playInLms(@ALBUM_URLS);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	$now += 1;
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED() });
+
+	is($player->{mode}, 'pause', 'paused');
+};
+
 for my $other ([ 'paused', PLAYING_PAUSED() ], [ 'playing too', PLAYING_PLAYING() ]) {
 	my ($name, $playing) = @$other;
 	subtest "picked while LMS plays other Qobuz tracks, the other device $name: LMS plays on, they become the queue" => sub {
