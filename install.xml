@@ -6,6 +6,7 @@
 	<version>0.3.0</version>
 	<description>PLUGIN_QOBUZ_CONNECT_DESC</description>
 	<creator>herr kaste</creator>
+	<homepageURL>https://github.com/kaste/lms-plugin-qobuz-connect</homepageURL>
 	<category>musicservices</category>
 	<defaultState>enabled</defaultState>
 	<optionsURL>plugins/QobuzConnect/settings/basic.html</optionsURL>
