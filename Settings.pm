@@ -41,7 +41,7 @@ sub handler {
 	}
 
 	$params->{qobuzUsable} = $usable;
-	$params->{whenBothPlay} = ($prefs->get('whenBothPlay') // '') eq 'app' ? 'app' : 'lms';
+	$params->{whenBothPlay} = $prefs->get('whenBothPlay');
 	$params->{players} = [ map { {
 		id      => $_->id,
 		name    => $_->name,

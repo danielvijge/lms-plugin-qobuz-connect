@@ -760,6 +760,22 @@ subtest 'picked while LMS is paused and another device plays: the music comes ov
 	is($player->{mode}, 'play', 'playing');
 };
 
+subtest 'picked while another device is paused, the cloud names the track, no position: it waits there' => sub {
+	my $t = joined();
+	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PAUSED(), current_track => $ALBUM[1],
+	                            next_track => $ALBUM[2], queue_version => $VERSION });
+
+	is($t->{player}->url, $ALBUM_URLS[1], 'at the track the device was paused at');
+	isnt($t->{player}->{mode}, 'play', 'not playing');
+	later($t);
+	is(reported($t)->{playing_state}, PLAYING_PAUSED(), 'the app is told: paused');
+	is(reported($t)->{current_position}->{value}, 20_000, 'where the device was');
+};
+
 subtest 'picked while another device is paused, the cloud says where: that wins' => sub {
 	my $t = joined();
 	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);

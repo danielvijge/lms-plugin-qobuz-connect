@@ -18,7 +18,12 @@ and desktops list them next to their other devices, and play on them.
   it becomes the queue in the apps. Play anything else, like radio or your
   own files, and the player steps back, as a receiver switched to another
   input does: the apps keep the queue and play it on the phone or computer
-  from where LMS left it. Pick the player in an app to bring it back.
+  from where LMS left it.
+- Picking a player in an app doesn't change what you hear. If it plays,
+  it plays on: its Qobuz music becomes the queue in the apps, and with
+  anything else the apps show their queue paused until you press play. If
+  it doesn't play, the queue comes over as it was in the app, playing or
+  paused. If both play, the player wins; the settings can let the app win.
 
 ## Install
 

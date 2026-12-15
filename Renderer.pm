@@ -13,6 +13,10 @@ package Plugins::QobuzConnect::Renderer;
 # on themselves, until someone picks the player again. Until that something
 # else plays, the apps show the queue paused; playing in an app, or loading
 # something there, brings the queue back.
+#
+# Being picked doesn't change what we hear: LMS playing plays on, and only
+# play in an app then brings the queue; otherwise the queue comes over, as
+# it was on the device the app played on. See _activate.
 
 use strict;
 
@@ -1130,7 +1134,8 @@ sub _playsSomethingElse {
 # where LMS left it (stopped, they dropped it), and with no device active,
 # each plays it on itself from there.
 # We let go before the cloud tells us we are no longer active, which would
-# pause LMS. Only picking the player in an app brings it back.
+# pause LMS. Only picking the player in an app, and play there while LMS
+# plays on, brings it back; see _activate.
 sub _stepBack {
 	my ($self) = @_;
 
