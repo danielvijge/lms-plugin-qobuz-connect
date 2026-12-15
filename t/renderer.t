@@ -554,6 +554,24 @@ subtest 'picked while another device is paused, the cloud says nothing: it waits
 	is($t->{player}->{mode}, 'play', 'plays');
 };
 
+subtest 'cued, then another track played: a stop in LMS later is a stop' => sub {
+	my $t = joined();
+	my $player = $t->{player};
+	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	app($t, MSG_ACTIVE_RENDERER_CHANGED(), { value => 14 });
+
+	app($t, MSG_SET_STATE(), { playing_state => PLAYING_PLAYING(), current_track => $ALBUM[2],
+	                            current_position => 0, queue_version => $VERSION });
+	is($player->url, $ALBUM_URLS[2], 'the track picked in the app');
+	is($player->{mode}, 'play', 'plays');
+	later($t);
+
+	$player->{mode} = 'stop';
+	later($t);
+	is(reported($t)->{playing_state}, PLAYING_STOPPED(), 'the app is told: stopped, not paused where it waited');
+};
+
 subtest 'cued, a seek in the app moves where play starts' => sub {
 	my $t = joined();
 	playsElsewhere($t, PLAYING_PAUSED(), 1, 20_000);
@@ -653,6 +671,24 @@ subtest 'the app winning is about a tie: with the app paused, LMS plays on' => s
 
 	is_deeply($player->{playlist}, \@OTHER, 'LMS keeps its playlist');
 	is($player->{mode}, 'play', 'playing');
+};
+
+# LMS plugins also stamp the playlist when a track's details arrive (the
+# Deezer plugin does when a track starts): not a change of the playlist.
+subtest 'picked while LMS plays something else, its tracks moving on: the player stays picked' => sub {
+	my $t = joined();
+	my $player = $t->{player};
+	$player->playInLms(@LOCAL);
+
+	app($t, MSG_SET_ACTIVE(), { active => 1 });
+	later($t);
+	$player->{index} = 1;
+	$player->{updated}++;
+	later($t);
+
+	ok($t->{renderer}->{active}, 'still picked');
+	ok(!sentOfType($t, MSG_SET_ACTIVE_RENDERER()), 'no stepping back');
+	is($player->{mode}, 'play', 'LMS plays on');
 };
 
 subtest 'picked while LMS plays something else: it plays on' => sub {
